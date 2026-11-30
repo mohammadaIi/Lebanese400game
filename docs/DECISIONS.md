@@ -29,24 +29,41 @@ The owner has final authority. Nothing here changes without explicit approval.
 | D3 | Bot difficulty | **One** strong, human-like level |
 | D4 | Login methods | Email + password, Google, Apple, Guest |
 | D5 | Lobby owner powers | Kick player, lock room, move seats/teams |
-| D6 | Player leaves mid-match | **A bot takes the seat** so the match can finish (no human rejoin) |
+| D6 | Player leaves mid-match | *Updated 2026-11-30 — see D14.* Pressing **Leave** on purpose is final: **a bot takes the seat** until the match ends. An accidental disconnect is not final — see D14 |
 | D7 | Spectators | Owner **approves each** spectator request |
 | D8 | Opening trick / local exceptions | None — the specification is complete |
 | D9 | XP / ranking | Simple placeholder (XP per win + per made bid, levels, wins leaderboard), marked tunable |
 | D10 | Bid visibility | **Public** — each bid is shown to everyone as soon as it is made |
 | D11 | Who deals a redeal (total < 13) | The **next dealer** (the player on the previous dealer's left) |
+| D12 | Room owner leaving | Before leaving, the owner **must choose another human player** to become owner. If the owner's connection drops, ownership passes after **30 s** to the **next human on the owner's left** (it does not come back automatically on reconnect). With no other human present, the owner leaving closes the lobby / abandons the match |
+| D13 | Turn timers | **40 s** to bid, **30 s** to play a card |
+| D14 | Disconnect & reconnect | *Owner-approved exception to spec §8.3.* If a player is **disconnected** when their timer ends, **a bot plays for them** — that move and every later one — until they **reconnect**; then the bot stops and the player continues with their own hand. If the player is **still connected** when the timer ends (AFK), the bot plays **that one move only** |
+| D15 | Owner does not answer the tie decision | Owner has **60 s**; with no choice, a **decisive round starts automatically** |
 
 ## Pending questions (ask before the relevant phase)
 
 | # | Question | Needed for |
 |---|---|---|
-| P1 | If the room owner left and a bot took their seat, who makes the tie decision (decisive round vs tie)? | Phase 3 |
-| P2 | Turn timer: how long may a human take to bid/play before something happens, and what happens (auto-play by bot)? | Phase 3 |
-| P3 | Disconnection: replace with a bot immediately, or after a grace period (e.g. 30 s)? | Phase 3 |
 | P4 | Can players block / report other players? | Phase 5 |
 | P5 | Do friend requests and room invitations expire? | Phase 5 |
 | P6 | Avatar customization (upload photo, preset avatars, both)? | Phase 5 |
 | P7 | Sound effects / music style | Phase 4 |
+
+P1–P3 were answered on 2026-11-30 (→ D12–D15).
+
+## Approved operational defaults (Phase 3 plan, 2026-11-30)
+
+| Item | Default |
+|---|---|
+| Dealing gesture | The dealer has **10 s** to deal; then the cards are dealt automatically |
+| Start | All 4 seats filled and every human player ready |
+| Kick | Lobby only; a kicked player cannot rejoin that room |
+| Nobody connected | The match pauses; after **10 min** with no human connected it is closed as **abandoned** (not counted in statistics) |
+| Spectators | Requests expire after 60 s; at most 10 spectators per room |
+| Pauses for animation | 1.5 s after each trick, 5 s after each round, 3 s after a redeal (shows the bids) |
+| One room at a time | A user can hold a seat in only one active room (lobby or match) at a time |
+| Lobby disconnects | A disconnected player keeps their lobby seat; the owner can kick them |
+| Room codes / invite links | 6 characters without look-alikes (e.g. `K7QX2M`); link `<web-url>/join/K7QX2M` |
 
 ## Implementation notes (no rule impact)
 
@@ -60,7 +77,7 @@ The owner has final authority. Nothing here changes without explicit approval.
 |---|---|
 | 1 — Inspection & clarification | Done |
 | 2 — Rules engine + tests | **Done** (`packages/engine`, 61 tests). Database & auth design moves to Phase 3/5 together with the server |
-| 3 — Multiplayer backend | Next |
+| 3 — Multiplayer backend | **Done** (`packages/shared`, `apps/server`): rooms, invites, guest login, Socket.IO, timers, bot takeover, spectators, Postgres persistence |
 | 4 — 3D table (web) | Not started |
 | 5 — Dashboard & social | Not started |
 | 6 — Android / iOS | Not started |

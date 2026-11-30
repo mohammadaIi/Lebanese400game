@@ -11,7 +11,9 @@ multiplayer, bots, spectators, friends and private rooms.
 ```
 packages/engine   Pure TypeScript rules engine (no I/O): deck, dealing, bidding, tricks,
                   scoring, match state machine, redacted views, strategic bot, simulator
-apps/             server / web / mobile (coming in later phases)
+packages/shared   Client/server protocol: zod schemas for every socket message + payload types
+apps/server       Real-time game server (Fastify + Socket.IO + Postgres) — see apps/server/README.md
+apps/web, mobile  Coming in Phases 4–6
 docs/             decision register
 ```
 
@@ -37,6 +39,8 @@ const action = chooseBotAction(view);                    // bot decides from its
 
 ```bash
 pnpm install
-pnpm test        # all workspace tests
+pnpm test                          # all workspace tests
 pnpm typecheck
+pnpm --filter @l400/server dev     # game server on :8080
+pnpm --filter @l400/server smoke   # full match over real sockets
 ```

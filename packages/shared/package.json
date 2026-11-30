@@ -1,0 +1,24 @@
+{
+  "name": "@l400/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Client/server protocol for Lebanese 400: zod schemas for every socket message and payload types.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@l400/engine": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

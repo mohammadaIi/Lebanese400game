@@ -168,6 +168,28 @@ export function createMatch(opts: CreateMatchOptions): MatchState {
 
 const fail = (code: ErrorCode, message: string): ApplyResult => ({ ok: false, error: { code, message } });
 
+export type ExpectedActor =
+  | { kind: 'seat'; seat: Seat; action: 'deal' | 'bid' | 'play' }
+  | { kind: 'owner'; action: 'decideTie' }
+  | { kind: 'none' };
+
+/** Who must act next. Used by the server to run turn timers and bots. */
+export function expectedActor(state: MatchState): ExpectedActor {
+  const r = state.round;
+  switch (state.phase) {
+    case 'dealing':
+      return { kind: 'seat', seat: r.dealer, action: 'deal' };
+    case 'bidding':
+      return r.turn === null ? { kind: 'none' } : { kind: 'seat', seat: r.turn, action: 'bid' };
+    case 'playing':
+      return r.turn === null ? { kind: 'none' } : { kind: 'seat', seat: r.turn, action: 'play' };
+    case 'awaitingTieDecision':
+      return { kind: 'owner', action: 'decideTie' };
+    default:
+      return { kind: 'none' };
+  }
+}
+
 /** The cards `seat` may legally play right now (empty if it is not their turn to play). */
 export function legalCardsFor(state: MatchState, seat: Seat): CardId[] {
   if (state.phase !== 'playing' || state.round.turn !== seat) return [];
