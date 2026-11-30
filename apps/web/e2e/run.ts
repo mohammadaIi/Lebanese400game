@@ -1,0 +1,329 @@
+/**
+ * End-to-end tests in real Chromium against the real server (dev timings).
+ *   pnpm --filter @l400/web e2e            (writes screenshots to apps/web/e2e-output/)
+ *
+ * Scenarios
+ *  1. Full match through the UI: guest → create → fill bots → deal (tap deck) → bid → play every card
+ *     by clicking it, until the match ends. No page errors.
+ *  2. Ace of Hearts (D16): every time قص كبة is played (by anyone, bots included) the page plays the
+ *     'aceOfHearts' cue exactly once — checked for a player and for a spectator.
+ *  3. Spectator (D7): owner approves; the spectator sees all four hands.
+ *  4. Invite link: a second browser joins through /join/CODE and both play.
+ *  5. Arabic: right-to-left layout.
+ * Screenshots: desktop, phone (Arabic), spectator, lobby.
+ */
+import { type ChildProcess, execSync, spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+// Playwright is pre-installed globally (resolved through NODE_PATH).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const { chromium, devices } = require('playwright') as any;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Page = any;
+
+const WEB = path.resolve(import.meta.dirname, '..');
+const SERVER = path.resolve(WEB, '../server');
+const OUT = process.env.E2E_OUT ?? path.join(WEB, 'e2e-output');
+const API = 8091;
+const PORT = 4191;
+const BASE = `http://127.0.0.1:${PORT}`;
+const procs: ChildProcess[] = [];
+const results: { name: string; ok: boolean; detail: string }[] = [];
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function waitHttp(url: string, ms = 60_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch {
+      /* not up yet */
+    }
+    await sleep(300);
+  }
+  throw new Error(`timeout waiting for ${url}`);
+}
+
+async function boot(): Promise<void> {
+  mkdirSync(OUT, { recursive: true });
+  execSync('npx vite build', { cwd: WEB, stdio: 'ignore', env: { ...process.env, VITE_SERVER_URL: `http://127.0.0.1:${API}` } });
+  procs.push(
+    spawn('npx', ['tsx', 'scripts/dev-fast.ts'], {
+      cwd: SERVER,
+      stdio: 'ignore',
+      detached: true,
+      // TEST-ONLY shortcut: matches end at 12 points so a full match fits in a CI run (production = 41).
+      env: { ...process.env, PORT: String(API), TIMER_SCALE: '1', PAUSE_SCALE: '0.15', BOT_MIN_MS: '30', BOT_MAX_MS: '80', TARGET_SCORE: '12', CORS_ORIGINS: BASE },
+    }),
+  );
+  procs.push(spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort', '--bypass-lock'], { cwd: WEB, stdio: 'ignore', detached: true }));
+  await waitHttp(`http://127.0.0.1:${API}/health`);
+  await waitHttp(BASE);
+}
+
+function shutdown(): void {
+  // kill the whole process group (npx → node)
+  for (const p of procs) {
+    try {
+      if (p.pid) process.kill(-p.pid, 'SIGTERM');
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Page helpers
+// ---------------------------------------------------------------------------
+
+interface Watch {
+  errors: string[];
+  aceEvents: number;
+}
+
+async function newPage(
+  browser: Page,
+  opts: { mobile?: boolean; lang?: 'ar' | 'en'; quality?: string; size?: [number, number] } = {},
+): Promise<{ page: Page; watch: Watch }> {
+  const [w, h] = opts.size ?? [1280, 760];
+  const ctx = await browser.newContext(opts.mobile ? { ...devices['iPhone 13'] } : { viewport: { width: w, height: h }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  const watch: Watch = { errors: [], aceEvents: 0 };
+  page.on('pageerror', (e: Error) => watch.errors.push(e.message));
+  page.on('console', (m: { type: () => string; text: () => string }) => {
+    if (m.type() === 'error') watch.errors.push(m.text());
+  });
+  page.on('websocket', (ws: Page) =>
+    ws.on('framereceived', (f: { payload: unknown }) => {
+      const s = String(f.payload);
+      if (s.startsWith('42["game:state"')) watch.aceEvents += (s.match(/"type":"cardPlayed","seat":\d,"cardId":"HA"/g) ?? []).length;
+    }),
+  );
+  await page.addInitScript(
+    ({ lang, quality }: { lang: string; quality: string }) => localStorage.setItem('l400.settings', JSON.stringify({ lang, quality, musicOn: false })),
+    { lang: opts.lang ?? 'en', quality: opts.quality ?? 'low' },
+  );
+  return { page, watch };
+}
+
+async function login(page: Page, name: string, url = '/'): Promise<void> {
+  await page.goto(`${BASE}${url}${url.includes('?') ? '&' : '?'}e2e=1&fast=1`);
+  await page.getByTestId('name-input').fill(name);
+  await page.getByTestId('guest-login').click();
+}
+
+async function createRoom(page: Page): Promise<string> {
+  await page.getByTestId('create-room').click();
+  await page.getByTestId('lobby').waitFor();
+  return (await page.getByTestId('room-code').textContent()).trim();
+}
+
+async function gameAttr(page: Page): Promise<Record<string, string | null> | null> {
+  return page.evaluate(() => {
+    const g = document.querySelector('[data-testid=game]');
+    if (!g) return null;
+    return {
+      phase: g.getAttribute('data-phase'),
+      playable: g.getAttribute('data-playable'),
+      candeal: g.getAttribute('data-candeal'),
+      bidding: document.querySelector('[data-testid=bidding-panel]') ? '1' : null,
+      tie: document.querySelector('[data-testid=decide-decisive]') ? '1' : null,
+      end: document.querySelector('[data-testid=match-end]') ? '1' : null,
+    };
+  });
+}
+
+/** Click a 3D object (optionally a point on it, in its local units). */
+async function click3d(page: Page, name: string, local?: [number, number, number]): Promise<boolean> {
+  const p = await page.evaluate(({ n, l }: { n: string; l?: [number, number, number] }) => window.__l400Scene?.project(n, l) ?? null, { n: name, l: local });
+  if (!p) return false;
+  await page.mouse.click(p.x, p.y);
+  return true;
+}
+
+/** One step of a human player using only the UI. Returns 'end' when the match is over. */
+async function step(page: Page, bid = 3): Promise<'end' | 'acted' | 'idle'> {
+  const a = await gameAttr(page);
+  if (process.env.E2E_DEBUG) console.log('step', JSON.stringify(a));
+  if (!a) return 'idle';
+  if (a.end) return 'end';
+  if (a.candeal === '1') return (await click3d(page, 'deck-hit')) ? 'acted' : 'idle';
+  if (a.bidding) {
+    await page.getByTestId(`bid-${bid}`).click();
+    return 'acted';
+  }
+  if (a.tie) {
+    await page.getByTestId('decide-decisive').click();
+    return 'acted';
+  }
+  if (a.playable) {
+    const id = a.playable.split(',')[Math.floor(Math.random() * a.playable.split(',').length)];
+    // tap the visible top-left corner of the card (cards overlap in the fan), then tap again to play
+    if (!(await click3d(page, `card-${id}`, [-0.27, 0.38, 0.01]))) return 'idle';
+    await sleep(60);
+    await click3d(page, `card-${id}`, [-0.27, 0.38, 0.01]);
+    await page.waitForFunction((prev: string) => document.querySelector('[data-testid=game]')?.getAttribute('data-playable') !== prev, a.playable, { timeout: 5000 }).catch(() => {});
+    return 'acted';
+  }
+  return 'idle';
+}
+
+async function playUntil(page: Page, done: () => Promise<boolean>, ms: number): Promise<void> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await done()) return;
+    const r = await step(page);
+    if (r === 'end') return;
+    if (r === 'idle') await sleep(80);
+  }
+  throw new Error('timed out playing');
+}
+
+async function aceCues(page: Page): Promise<number> {
+  return page.evaluate(() => (window.__l400Audio?.log ?? []).filter((l) => l.cue === 'aceOfHearts').length);
+}
+
+async function check(name: string, fn: () => Promise<string>): Promise<void> {
+  const t0 = Date.now();
+  try {
+    const detail = await fn();
+    results.push({ name, ok: true, detail: `${detail} (${((Date.now() - t0) / 1000).toFixed(1)} s)` });
+  } catch (err) {
+    results.push({ name, ok: false, detail: err instanceof Error ? err.message : String(err) });
+  }
+  console.log(`${results.at(-1)!.ok ? '✔' : '✘'} ${name} — ${results.at(-1)!.detail}`);
+}
+
+// ---------------------------------------------------------------------------
+
+async function main(): Promise<void> {
+  await boot();
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
+  try {
+    // Screenshots for the owner
+    await check('screenshots: lobby, desktop table, spectator, Arabic phone', async () => {
+      const { page } = await newPage(browser, { quality: 'high' });
+      await login(page, 'Mohammad');
+      const code = await createRoom(page);
+      await page.getByTestId('fill-bots').click();
+      await sleep(300);
+      await page.screenshot({ path: path.join(OUT, 'lobby.png') });
+      await page.getByTestId('start').click();
+      await playUntil(page, async () => Boolean((await gameAttr(page))?.playable), 120_000);
+      await sleep(400);
+      await page.screenshot({ path: path.join(OUT, 'table-desktop.png') });
+
+      const { page: fan } = await newPage(browser, { quality: 'medium' });
+      await login(fan, 'Fan', `/watch/${code}`);
+      await fan.getByTestId('waiting-approval').waitFor({ timeout: 20_000 });
+      await playUntil(page, async () => (await page.locator('[data-testid^=approve-]').count()) > 0, 60_000);
+      await page.locator('[data-testid^=approve-]').first().click();
+      await fan.getByTestId('spectating').waitFor({ timeout: 20_000 });
+      await sleep(1500);
+      await fan.screenshot({ path: path.join(OUT, 'spectator.png') });
+      await fan.context().close();
+      await page.context().close();
+
+      const { page: phone } = await newPage(browser, { mobile: true, lang: 'ar', quality: 'medium' });
+      await login(phone, 'محمد');
+      await createRoom(phone);
+      await phone.getByTestId('fill-bots').click();
+      await sleep(200);
+      await phone.getByTestId('start').click();
+      await playUntil(phone, async () => Boolean((await gameAttr(phone))?.playable), 150_000);
+      await sleep(400);
+      await phone.screenshot({ path: path.join(OUT, 'table-phone-ar.png') });
+      const dir = await phone.evaluate(() => document.documentElement.dir);
+      if (dir !== 'rtl') throw new Error(`expected rtl, got ${dir}`);
+      await phone.context().close();
+      return 'saved lobby, desktop table, spectator and Arabic phone screenshots; Arabic is RTL';
+    });
+
+    // Full match + Ace of Hearts sound for a player and a spectator
+    await check('full match through the UI (1 human + 3 bots) with an approved spectator', async () => {
+      const { page, watch } = await newPage(browser, { size: [900, 560] });
+      await login(page, 'Player');
+      const code = await createRoom(page);
+      await page.getByTestId('fill-bots').click();
+      await sleep(200);
+      await page.getByTestId('start').click();
+      await playUntil(page, async () => Boolean((await gameAttr(page))?.playable), 120_000);
+
+      const { page: fan, watch: fanWatch } = await newPage(browser, { size: [640, 400] });
+      await login(fan, 'Fan', `/watch/${code}`);
+      await fan.getByTestId('waiting-approval').waitFor({ timeout: 20_000 });
+      await playUntil(page, async () => (await page.locator('[data-testid^=approve-]').count()) > 0, 60_000);
+      await page.locator('[data-testid^=approve-]').first().click();
+      await fan.getByTestId('spectating').waitFor({ timeout: 20_000 });
+      await sleep(800);
+      const faces = await fan.evaluate(() => window.__l400Scene?.names('card-').length ?? 0);
+
+      await playUntil(page, async () => (await gameAttr(page))?.end === '1', 25 * 60_000);
+      await sleep(800);
+      await page.screenshot({ path: path.join(OUT, 'match-end.png') });
+
+      const playerAce = await aceCues(page);
+      const fanAce = await aceCues(fan);
+      if (watch.aceEvents < 1) throw new Error('the Ace of Hearts was never played?');
+      if (playerAce !== watch.aceEvents) throw new Error(`player: ${watch.aceEvents} Ace plays but ${playerAce} Ace sounds`);
+      if (fanAce !== fanWatch.aceEvents) throw new Error(`spectator: ${fanWatch.aceEvents} Ace plays but ${fanAce} Ace sounds`);
+      if (faces < 13) throw new Error(`spectator should see all hands, saw ${faces} face cards`);
+      const errs = [...watch.errors, ...fanWatch.errors].filter((e) => !/GPU stall|THREE\.Clock|WebGL/.test(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      await page.context().close();
+      await fan.context().close();
+      return `match finished; Ace of Hearts played ${watch.aceEvents}× → ${playerAce} Ace sounds for the player; spectator heard ${fanAce} of ${fanWatch.aceEvents}; spectator saw ${faces} face-up cards`;
+    });
+
+    await check('invite link: a second browser joins via /join/CODE and both play', async () => {
+      const { page: a } = await newPage(browser, { size: [800, 500] });
+      await login(a, 'Host');
+      const code = await createRoom(a);
+      const { page: b, watch: bw } = await newPage(browser, { size: [800, 500] });
+      await login(b, 'Friend', `/join/${code}`);
+      await b.getByTestId('lobby').waitFor({ timeout: 20_000 });
+      await b.getByTestId('ready').click();
+      await a.getByTestId('fill-bots').click();
+      await sleep(300);
+      await a.getByTestId('start').click();
+      const countTricks = () =>
+        a.evaluate(() => {
+          let n = 0;
+          document.querySelectorAll('[data-testid^=badge-] span[title]').forEach((s) => {
+            const m = s.textContent?.match(/🃏\s*(\d+)/);
+            if (m) n += Number(m[1]);
+          });
+          return n;
+        });
+      let tricks = 0;
+      const end = Date.now() + 6 * 60_000;
+      while (Date.now() < end && tricks < 4) {
+        await step(a);
+        await step(b);
+        tricks = await countTricks();
+      }
+      if (tricks < 4) throw new Error(`only ${tricks} tricks completed`);
+      const errs = bw.errors.filter((e) => !/GPU stall|THREE\.Clock|WebGL/.test(e));
+      if (errs.length) throw new Error(errs[0]!);
+      await a.context().close();
+      await b.context().close();
+      return `${tricks} tricks played by two browsers in room ${code}`;
+    });
+  } finally {
+    await browser.close();
+    shutdown();
+  }
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} passed. Output: ${OUT}`);
+  process.exit(failed.length ? 1 : 0);
+}
+
+main().catch((err) => {
+  console.error(err);
+  shutdown();
+  process.exit(1);
+});

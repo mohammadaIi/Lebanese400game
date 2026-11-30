@@ -39,6 +39,11 @@ The owner has final authority. Nothing here changes without explicit approval.
 | D13 | Turn timers | **40 s** to bid, **30 s** to play a card |
 | D14 | Disconnect & reconnect | *Owner-approved exception to spec §8.3.* If a player is **disconnected** when their timer ends, **a bot plays for them** — that move and every later one — until they **reconnect**; then the bot stops and the player continues with their own hand. If the player is **still connected** when the timer ends (AFK), the bot plays **that one move only** |
 | D15 | Owner does not answer the tie decision | Owner has **60 s**; with no choice, a **decisive round starts automatically** |
+| D16 | Ace of Hearts sound | When **قص كبة (red "1")** is played, the owner's clip plays (*"رجعوا لورا خلونا نحكي"* — عمر السوري), cut **1.20 s → 5.15 s** (leading silence skipped; ends at the speaker's natural pause). **Everyone** hears it — players and spectators — whoever played the card (**bots included**). It replaces the normal card sound |
+| D17 | Sound style | **Modern casual.** Sound effects and the background music loop are **original, generated in code**. Music can be turned off in Settings |
+| D18 | Table theme | **Lebanese café terrace** — wooden table, mosaic floor tiles, string lights, Beirut evening |
+| D19 | Card faces | **Pure UNO style** (no traditional suit marks). Card names (e.g. "قص كبة") appear on long-press / hover, plus a small legend |
+| D20 | Card back | Black with a red oval and a yellow **"400"** logo (original design) |
 
 ## Pending questions (ask before the relevant phase)
 
@@ -47,9 +52,9 @@ The owner has final authority. Nothing here changes without explicit approval.
 | P4 | Can players block / report other players? | Phase 5 |
 | P5 | Do friend requests and room invitations expire? | Phase 5 |
 | P6 | Avatar customization (upload photo, preset avatars, both)? | Phase 5 |
-| P7 | Sound effects / music style | Phase 4 |
+| P8 | The Ace of Hearts clip belongs to its creator (عمر السوري): get permission before publishing to the app stores (or swap the one file) | Before release |
 
-P1–P3 were answered on 2026-11-30 (→ D12–D15).
+P1–P3 were answered on 2026-11-30 (→ D12–D15); P7 (sound style) → D16–D17.
 
 ## Approved operational defaults (Phase 3 plan, 2026-11-30)
 
@@ -70,6 +75,7 @@ P1–P3 were answered on 2026-11-30 (→ D12–D15).
 - Card ids are `<suit letter><rank>`: `HA`, `S10`, `DQ`, `C2`.
 - Seats 0–3 go around the table to the left; team 0 = seats 0 & 2, team 1 = seats 1 & 3.
 - Round scores from a decisive round are also added to players' running totals (for history/statistics); the decisive-round winner is decided only by that round's team totals.
+- The dev/test server (`apps/server/scripts/dev-fast.ts`) can shorten timers and lower the target score (e.g. 12) so automated end-to-end runs finish quickly. Production always uses the confirmed values (41 points, 40 s / 30 s timers).
 
 ## Status
 
@@ -78,7 +84,7 @@ P1–P3 were answered on 2026-11-30 (→ D12–D15).
 | 1 — Inspection & clarification | Done |
 | 2 — Rules engine + tests | **Done** (`packages/engine`, 61 tests). Database & auth design moves to Phase 3/5 together with the server |
 | 3 — Multiplayer backend | **Done** (`packages/shared`, `apps/server`): rooms, invites, guest login, Socket.IO, timers, bot takeover, spectators, Postgres persistence |
-| 4 — 3D table (web) | Not started |
+| 4 — 3D table (web) | **Done** (`apps/web`, `assets/`, `tools/audio`): café-terrace 3D table, UNO-style card atlas, camera-anchored hand, animation queue, HUD, lobby & invite links, Arabic/English, sounds & music |
 | 5 — Dashboard & social | Not started |
 | 6 — Android / iOS | Not started |
 | 7 — QA | Not started |

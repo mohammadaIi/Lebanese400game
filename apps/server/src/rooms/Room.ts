@@ -18,6 +18,7 @@
 import {
   type Action,
   applyAction,
+  type MatchConfig,
   chooseBotAction,
   createMatch,
   eventForViewer,
@@ -93,6 +94,8 @@ export interface RoomDeps {
   publicWebUrl: string;
   onChange: (room: Room, change: RoomChange) => void;
   log?: Logger;
+  /** DEV/TEST ONLY (e.g. a lower target for quick end-to-end runs). Production leaves this unset → 41. */
+  matchConfig?: Partial<MatchConfig>;
 }
 
 const BOT_NAMES = ['Karim', 'Maya', 'Nadim', 'Rana', 'Ziad', 'Lina', 'Sami', 'Hala'];
@@ -409,7 +412,7 @@ export class Room {
       throw new RoomError('NOT_READY', 'Every player must be ready');
     }
     const ownerSeat = this.activeSeatOf(this.ownerUserId) as Seat;
-    this.match = createMatch({ firstDealer: ownerSeat }); // spec §5.1: the owner deals first
+    this.match = createMatch({ firstDealer: ownerSeat, config: this.deps.matchConfig }); // spec §5.1: the owner deals first
     this.matchId = this.deps.newId();
     this.status = 'playing';
     this.botTakeovers = [0, 0, 0, 0];
@@ -424,10 +427,11 @@ export class Room {
     const startedAt = new Date(this.deps.clock.now());
     this.persist(() => this.deps.repo.createMatch({ id: matchId, roomCode: this.code, startedAt, players }));
     this.touch();
-    this.emit({ type: 'room' });
-    this.emit({ type: 'game', events: [] });
+    // Schedule the dealer's timer first so the very first snapshot carries it.
     if (!this.hasConnectedHuman()) this.pause();
     else this.scheduleNext(0);
+    this.emit({ type: 'room' });
+    this.emit({ type: 'game', events: [] });
   }
 
   // -------------------------------------------------------------------------

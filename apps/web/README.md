@@ -1,0 +1,30 @@
+# @l400/web — Lebanese 400 web client
+
+React + three.js (via React Three Fiber) client for the 3D table, with Arabic (RTL) and English.
+
+```bash
+pnpm --filter @l400/server dev     # game server on :8080
+pnpm --filter @l400/web dev        # http://localhost:5173
+pnpm --filter @l400/web test       # unit tests (driver, layout, card faces)
+pnpm --filter @l400/web e2e        # real Chromium end-to-end run (+ screenshots in e2e-output/)
+```
+
+Set `VITE_SERVER_URL` at build time when the server is not on the same host at port 8080.
+
+## How it fits together
+
+| Folder | Role |
+|---|---|
+| `net/` | Socket.IO client (typed requests, auto-rejoin after reconnect), zustand store, saved settings |
+| `game/driver.ts` | Turns server snapshots into ordered animation steps (card flies → lands → trick sweeps). Fires each sound when its animation lands — the Ace of Hearts sound (D16) plays on landing for everyone. Unit-tested with virtual time |
+| `table/` | 3D scene: Beirut café terrace (D18), code-drawn card atlas (D19/D20), camera-anchored hand, instanced card backs |
+| `hud/` | Seat badges with countdown rings, bidding panel, scoreboards, tie decision, match end, spectator requests |
+| `screens/` | Welcome (guest) · Home · invite links `/join/CODE` and `/watch/CODE` · Lobby · Game |
+| `audio/` | Web Audio engine: effects + sample-accurate music loop; unlocks on first tap |
+
+Assets (sounds, music) come from the repo-level `assets/` folder (shared with the mobile apps later).
+
+## Playing a card
+
+My legal cards rise; the others are dimmed. Tap a card to select it (its name, e.g. "قص كبة", appears), tap
+again — or swipe up / double-click — to play it. The dealer taps the glowing deck to deal.

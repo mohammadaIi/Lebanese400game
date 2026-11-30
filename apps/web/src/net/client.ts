@@ -1,0 +1,129 @@
+/**
+ * Socket.IO client: typed requests with acknowledgements, automatic rejoin
+ * after reconnecting (D14: the player gets their seat back), and fan-out of
+ * server snapshots to the store and the game driver.
+ */
+import type { Ack, ApiError, ClientAction, GameSnapshot, GuestLoginResponse, RoomPreview, RoomSnapshot } from '@l400/shared';
+import { io, type Socket } from 'socket.io-client';
+import { type Session, setSession, useApp } from './store';
+
+export const SERVER_URL: string = (import.meta.env.VITE_SERVER_URL as string | undefined) ?? `${location.protocol}//${location.hostname}:8080`;
+
+export class RequestError extends Error {
+  constructor(readonly error: ApiError) {
+    super(error.message);
+  }
+}
+
+type GameListener = (snap: GameSnapshot) => void;
+
+class GameClient {
+  private socket: Socket | null = null;
+  private gameListeners = new Set<GameListener>();
+  private hadConnection = false;
+
+  // ---- HTTP ----------------------------------------------------------------
+
+  async guestLogin(displayName: string): Promise<Session> {
+    const res = await fetch(`${SERVER_URL}/auth/guest`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ displayName }),
+    });
+    const body = (await res.json()) as GuestLoginResponse | { error: ApiError };
+    if ('error' in body) throw new RequestError(body.error);
+    const session = { token: body.token, user: { id: body.user.id, displayName: body.user.displayName } };
+    setSession(session);
+    return session;
+  }
+
+  async preview(code: string): Promise<RoomPreview | null> {
+    const res = await fetch(`${SERVER_URL}/rooms/${encodeURIComponent(code)}`);
+    return res.ok ? ((await res.json()) as RoomPreview) : null;
+  }
+
+  // ---- Socket --------------------------------------------------------------
+
+  connect(): void {
+    const session = useApp.getState().session;
+    if (!session || this.socket) return;
+    useApp.setState({ connection: 'connecting' });
+    const socket = io(SERVER_URL, { auth: { token: session.token }, transports: ['websocket'], reconnectionDelayMax: 4000 });
+    this.socket = socket;
+
+    socket.on('connect', () => {
+      useApp.setState({ connection: 'online' });
+      if (this.hadConnection) void this.rejoin();
+      this.hadConnection = true;
+    });
+    socket.on('disconnect', () => useApp.setState({ connection: 'offline' }));
+    socket.on('connect_error', (err) => {
+      if (err.message === 'UNAUTHENTICATED') {
+        this.disconnect();
+        setSession(null);
+      } else useApp.setState({ connection: 'offline' });
+    });
+    socket.on('room:state', (room: RoomSnapshot) => useApp.setState({ room }));
+    socket.on('game:state', (game: GameSnapshot) => {
+      useApp.setState({ game, clockOffset: game.serverTime - Date.now() });
+      for (const l of this.gameListeners) l(game);
+    });
+    socket.on('room:closed', (info: { code: string; reason: 'closed' | 'abandoned' | 'kicked' }) => {
+      useApp.setState({ closed: info });
+    });
+    socket.on('spectate:result', (info: { code: string; approved: boolean }) => {
+      useApp.setState({ spectate: { code: info.code, status: info.approved ? 'approved' : 'denied' } });
+    });
+  }
+
+  disconnect(): void {
+    this.socket?.disconnect();
+    this.socket = null;
+    this.hadConnection = false;
+    useApp.setState({ connection: 'idle' });
+  }
+
+  onGame(listener: GameListener): () => void {
+    this.gameListeners.add(listener);
+    return () => this.gameListeners.delete(listener);
+  }
+
+  async request<T = unknown>(event: string, payload: unknown = {}): Promise<T> {
+    if (!this.socket) throw new RequestError({ code: 'UNAUTHENTICATED', message: 'Not connected' });
+    let res: Ack<T>;
+    try {
+      res = (await this.socket.timeout(8000).emitWithAck(event, payload)) as Ack<T>;
+    } catch {
+      throw new RequestError({ code: 'INTERNAL', message: 'No answer from the server' });
+    }
+    if (!res.ok) throw new RequestError(res.error);
+    return res.data;
+  }
+
+  /** After a reconnect, take our seat back (or ask to watch again). */
+  private async rejoin(): Promise<void> {
+    const { room } = useApp.getState();
+    if (!room) return;
+    try {
+      if (room.you.role === 'player') await this.request('room:join', { code: room.code });
+      else if (room.you.role === 'spectator' || room.you.role === 'pendingSpectator') {
+        await this.request('spectate:request', { code: room.code });
+      }
+    } catch {
+      /* the room may be gone; screens react to room:closed */
+    }
+  }
+
+  // ---- Convenience -----------------------------------------------------------
+
+  act(action: ClientAction): Promise<unknown> {
+    const seq = useApp.getState().game?.view.seq ?? 0;
+    return this.request('game:action', { seq, action });
+  }
+
+  resetRoom(): void {
+    useApp.setState({ room: null, game: null, spectate: null, closed: null });
+  }
+}
+
+export const client = new GameClient();

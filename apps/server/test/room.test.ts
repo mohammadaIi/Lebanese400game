@@ -166,6 +166,19 @@ describe('match flow and timers (D13)', () => {
     }
   });
 
+  it('the very first snapshot after Start already carries the dealer’s timer', () => {
+    const ctx = setup();
+    const owner = user(1);
+    const room = ctx.manager.create(owner);
+    room.fillBots(owner.id);
+    let first: unknown;
+    ctx.deps.onChange = (r, c) => {
+      if (c.type === 'game' && first === undefined) first = r.gameSnapshotFor(owner.id)?.timer ?? null;
+    };
+    room.start(owner.id);
+    expect(first).toMatchObject({ actor: { kind: 'seat', seat: 0, action: 'deal' } });
+  });
+
   it('rejects stale seq, out-of-turn and foreign cards', () => {
     const ctx = setup();
     const { room, owner } = lobbyWith(ctx, 1);

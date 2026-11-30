@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
+import type { MatchConfig } from '@l400/engine';
 import { TokenService } from './auth/tokens';
 import type { Config } from './config';
 import type { MatchRepository } from './db/repository';
@@ -18,6 +19,8 @@ export interface ServerOptions {
   repo: MatchRepository;
   /** Tests only — production uses the owner-confirmed DEFAULT_TIMING. */
   timing?: Partial<Timing>;
+  /** Tests only — production uses the confirmed rules (target 41). */
+  matchConfig?: Partial<MatchConfig>;
   clock?: Clock;
   realtime?: RealtimeOptions;
   logger?: boolean;
@@ -62,6 +65,7 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
     publicWebUrl: config.publicWebUrl,
     onChange: realtime.onRoomChange,
     log: app.log,
+    matchConfig: opts.matchConfig,
   });
   realtime.attach(manager);
   registerRoutes(app, { tokens, repo: opts.repo, manager, startedAt: Date.now() });
