@@ -34,7 +34,7 @@ export function seatName(room: RoomSnapshot, seat: Seat): string {
 const BADGE_POS: Record<string, string> = {
   bottom: 'left-2 bottom-[31%] sm:bottom-[36%]',
   left: 'left-2 top-[30%]',
-  top: 'left-1/2 -translate-x-1/2 top-16',
+  top: 'left-1/2 -translate-x-1/2 top-16 sm:left-[calc(50%+5.5rem)] sm:top-14 sm:translate-x-0',
   right: 'right-2 top-[30%]',
 };
 

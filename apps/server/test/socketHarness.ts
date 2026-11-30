@@ -166,9 +166,14 @@ export class TestClient {
     }
     if (!action) return;
     this.actedSeq = g.view.seq;
-    void this.emit('game:action', { seq: g.view.seq, action }).then((r) => {
-      if (!r.ok) this.actionErrors.push(`${r.error.code} at seq ${g.view.seq}`);
-    });
+    this.emit('game:action', { seq: g.view.seq, action })
+      .then((r) => {
+        if (!r.ok) this.actionErrors.push(`${r.error.code} at seq ${g.view.seq}`);
+      })
+      .catch((err: unknown) => {
+        // The socket may be closed while a reply is pending (test teardown); anything else is recorded.
+        if (this.socket.connected) this.actionErrors.push(`no reply at seq ${g.view.seq}: ${String(err)}`);
+      });
   }
 }
 

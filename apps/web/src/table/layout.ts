@@ -12,9 +12,13 @@ export type Vec3 = [number, number, number];
 export interface Xform {
   p: Vec3;
   r: Vec3;
+  /** Uniform scale (default 1). */
+  s?: number;
 }
 
 export const TABLE_RADIUS = 4.3;
+/** Card height in world units (see cards3d CARD.h). */
+const CARD_H = 1.0;
 
 export function posOf(perspective: Seat, seat: Seat): ScreenPosition {
   return screenPosition(perspective, seat);
@@ -78,26 +82,88 @@ export function myHand(ids: readonly CardId[], aspect: number, selected: CardId 
   return out;
 }
 
-/** Hidden cards of another seat: a standing fan, backs towards the table. */
-export function standingFan(pos: ScreenPosition, count: number): Xform[] {
-  const anchor: Record<ScreenPosition, Vec3> = {
-    bottom: [0, 0.55, 3.6],
-    left: [-3.75, 0.6, 0.15],
-    top: [0, 0.6, -3.45],
-    right: [3.75, 0.6, 0.15],
+/**
+ * D22 — a real held fan. Every card pivots from one point at the bottom (where
+ * the player's hand holds them); the tops open into an arc like a peacock tail.
+ * The fan stands up leaning back toward its holder, backs facing the table
+ * centre; side fans are turned toward the camera so the arc reads.
+ */
+export const FAN = {
+  scale: 0.9,
+  lean: (28 * Math.PI) / 180,
+  turn: (40 * Math.PI) / 180,
+  perCard: (8 * Math.PI) / 180,
+  maxSpread: (90 * Math.PI) / 180,
+  // each card sits just in front of the previous one (card thickness 0.012 × scale 0.9 ≈ 0.0108)
+  depth: 0.0125,
+} as const;
+
+/** Where the opponent's hand holds the cards. */
+export function fanPivot(pos: ScreenPosition): Vec3 {
+  const pivots: Record<ScreenPosition, Vec3> = {
+    bottom: [0, 0.35, 3.4],
+    left: [-3.5, 0.35, 0.3],
+    top: [0, 0.35, -2.85],
+    right: [3.5, 0.35, 0.3],
   };
-  const [ax, ay, az] = anchor[pos];
-  const yaw = YAW[pos];
+  return pivots[pos];
+}
+
+/** Orthonormal frame of a fan: n = where the backs face, v = card up (centre card), x = card right, f = card front (toward the holder). */
+function fanFrame(pos: ScreenPosition) {
+  const turn = FAN.turn;
+  const toward: Record<ScreenPosition, [number, number]> = {
+    bottom: [0, -1],
+    left: [Math.cos(turn), Math.sin(turn)],
+    top: [0, 1],
+    right: [-Math.cos(turn), Math.sin(turn)],
+  };
+  const [dx, dz] = toward[pos];
+  const up = new THREE.Vector3(0, 1, 0);
+  const n = new THREE.Vector3(dx * Math.cos(FAN.lean), Math.sin(FAN.lean), dz * Math.cos(FAN.lean)).normalize();
+  const v = up.clone().addScaledVector(n, -up.dot(n)).normalize();
+  const f = n.clone().negate();
+  const x = new THREE.Vector3().crossVectors(v, f).normalize();
+  return { n, v, x, f };
+}
+
+const tmpBasis = new THREE.Matrix4();
+const tmpQuat = new THREE.Quaternion();
+const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+function eulerFromBasis(x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3): Vec3 {
+  tmpBasis.makeBasis(x, y, z);
+  tmpQuat.setFromRotationMatrix(tmpBasis);
+  tmpEuler.setFromQuaternion(tmpQuat, 'YXZ');
+  return [tmpEuler.x, tmpEuler.y, tmpEuler.z];
+}
+
+/** Total opening angle of a fan of `count` cards. */
+export function fanSpread(count: number): number {
+  return count > 1 ? Math.min(FAN.maxSpread, FAN.perCard * (count - 1)) : 0;
+}
+
+export function heldFan(pos: ScreenPosition, count: number): Xform[] {
+  const { n, v, x, f } = fanFrame(pos);
+  const pivot = new THREE.Vector3(...fanPivot(pos));
+  const radius = 0.5 * CARD_H * FAN.scale + 0.02;
+  const step = count > 1 ? fanSpread(count) / (count - 1) : 0;
   const out: Xform[] = [];
   for (let i = 0; i < count; i++) {
-    const k = i - (count - 1) / 2;
-    const along = k * 0.2;
-    // spread along the seat's local x axis
-    const dx = Math.cos(yaw) * along;
-    const dz = -Math.sin(yaw) * along;
-    out.push({ p: [ax + dx, ay - k * k * 0.003, az + dz], r: [0.62, yaw, k * 0.045] });
+    const theta = (i - (count - 1) / 2) * step;
+    const xi = x.clone().multiplyScalar(Math.cos(theta)).addScaledVector(v, Math.sin(theta));
+    const vi = x.clone().multiplyScalar(-Math.sin(theta)).addScaledVector(v, Math.cos(theta));
+    const c = pivot.clone().addScaledVector(vi, radius).addScaledVector(n, i * FAN.depth);
+    out.push({ p: [c.x, c.y, c.z], r: eulerFromBasis(xi, vi, f), s: FAN.scale });
   }
   return out;
+}
+
+/** Top of a fan — where a card leaves the hand when it is played. */
+export function fanTop(pos: ScreenPosition): Xform {
+  const { v, x, f } = fanFrame(pos);
+  const c = new THREE.Vector3(...fanPivot(pos)).addScaledVector(v, CARD_H * FAN.scale * 0.75);
+  return { p: [c.x, c.y, c.z], r: eulerFromBasis(x, v, f), s: FAN.scale };
 }
 
 /** Known cards of another seat (spectators): face up, flat, readable from the bottom. */

@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { DisplayState } from '../game/driver';
 import { backMaterial, bodyMaterial, cardGeometry, faceMaterial } from './cards3d';
-import { dealTarget, deckSlot, myHand, openRow, pileSlot, posOf, standingFan, trickSlot, type Xform } from './layout';
+import { dealTarget, deckSlot, fanTop, heldFan, myHand, openRow, pileSlot, posOf, trickSlot, type Xform } from './layout';
 
 const tmpQ = new THREE.Quaternion();
 const tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -46,6 +46,7 @@ function FaceCard({ item, atlas, speed, onTap, onSwipeUp }: { item: FaceItem; at
     const start = item.from ?? item.target;
     m.position.set(...start.p);
     quatOf(start, m.quaternion);
+    m.scale.setScalar(start.s ?? 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -66,6 +67,8 @@ function FaceCard({ item, atlas, speed, onTap, onSwipeUp }: { item: FaceItem; at
     m.position.lerp(goalP, k);
     if (dist > 0.05) m.position.y += Math.min(0.5, dist * 0.18) * k; // gentle arc while flying
     m.quaternion.slerp(goalQ, k);
+    const sc = m.scale.x + ((item.target.s ?? 1) - m.scale.x) * k;
+    m.scale.setScalar(sc);
   });
 
   const handlers = item.interactive
@@ -89,7 +92,7 @@ function FaceCard({ item, atlas, speed, onTap, onSwipeUp }: { item: FaceItem; at
 }
 
 /** Instanced hidden cards; each key glides to its target. */
-function Backs({ items, atlas, speed }: { items: { key: string; x: Xform }[]; atlas: THREE.Texture; speed: number }) {
+function Backs({ items, atlas, speed }: { items: { key: string; x: Xform; from?: Xform }[]; atlas: THREE.Texture; speed: number }) {
   const max = 140;
   const mesh = useMemo(() => {
     const m = new THREE.InstancedMesh(cardGeometry(), [backMaterial(atlas), backMaterial(atlas), bodyMaterial()], max);
@@ -97,27 +100,31 @@ function Backs({ items, atlas, speed }: { items: { key: string; x: Xform }[]; at
     m.frustumCulled = false;
     return m;
   }, [atlas]);
-  const state = useRef(new Map<string, { p: THREE.Vector3; q: THREE.Quaternion }>());
+  const state = useRef(new Map<string, { p: THREE.Vector3; q: THREE.Quaternion; s: number }>());
   const goalP = useMemo(() => new THREE.Vector3(), []);
+  const scaleV = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((_, dt) => {
     const k = 1 - Math.exp(-dt * 11 * speed);
     const seen = new Set<string>();
     let i = 0;
-    for (const { key, x } of items) {
+    for (const { key, x, from } of items) {
       if (i >= max) break;
       seen.add(key);
       let s = state.current.get(key);
       goalP.set(...x.p);
       quatOf(x, tmpQ);
       if (!s) {
-        s = { p: goalP.clone(), q: tmpQ.clone() };
+        // new cards appear where they come from (e.g. the dealt pile) and glide into place
+        const start = from ?? x;
+        s = { p: new THREE.Vector3(...start.p), q: quatOf(start, new THREE.Quaternion()), s: start.s ?? 1 };
         state.current.set(key, s);
       } else {
         s.p.lerp(goalP, k);
         s.q.slerp(tmpQ, k);
+        s.s += ((x.s ?? 1) - s.s) * k;
       }
-      mesh.setMatrixAt(i++, tmpM.compose(s.p, s.q, ONE));
+      mesh.setMatrixAt(i++, tmpM.compose(s.p, s.q, scaleV.setScalar(s.s)));
     }
     for (const key of state.current.keys()) if (!seen.has(key)) state.current.delete(key);
     mesh.count = i;
@@ -183,7 +190,7 @@ export interface CardsLayerProps {
 export function CardsLayer({ display, atlas, aspect, selected, playable, canDeal, onCardTap, onCardSwipe, onDeckTap }: CardsLayerProps) {
   const persp = display.perspective;
   const faces: FaceItem[] = [];
-  const backs: { key: string; x: Xform }[] = [];
+  const backs: { key: string; x: Xform; from?: Xform }[] = [];
 
   if (!display.dealing) {
     // hands
@@ -206,7 +213,8 @@ export function CardsLayer({ display, atlas, aspect, selected, playable, canDeal
           });
         }
       } else if (!known) {
-        standingFan(pos, display.handCounts[seat] ?? 0).forEach((x, i) => backs.push({ key: `fan-${seat}-${i}`, x }));
+        const spawn = dealTarget(pos, 6);
+        heldFan(pos, display.handCounts[seat] ?? 0).forEach((x, i) => backs.push({ key: `fan-${seat}-${i}`, x, from: spawn }));
       }
     }
   }
@@ -218,8 +226,8 @@ export function CardsLayer({ display, atlas, aspect, selected, playable, canDeal
       display.sweeping && display.trickWinner !== null
         ? pileSlot(posOf(persp, display.trickWinner), display.piles[display.trickWinner] ?? 0)
         : trickSlot(pos, order, p.cardId);
-    const fanCenter = standingFan(pos, 1)[0] as Xform;
-    faces.push({ id: p.cardId, target, from: { p: fanCenter.p, r: [-Math.PI / 2, 0, 0] }, dim: false, selected: false, interactive: false });
+    // an opponent's card leaves the top of their fan; known cards (mine, spectators) glide from where they are
+    faces.push({ id: p.cardId, target, from: fanTop(pos), dim: false, selected: false, interactive: false });
   });
 
   // trick piles

@@ -1,7 +1,8 @@
 import { DECK, sortHand } from '@l400/engine';
 import { describe, expect, it } from 'vitest';
 import { faceSpec, UNO_COLORS } from './cardArt';
-import { cameraFor, myHand, pileSlot, posOf, standingFan, trickSlot } from './layout';
+import * as THREE from 'three';
+import { cameraFor, FAN, fanPivot, fanSpread, heldFan, myHand, pileSlot, posOf, trickSlot, type Xform } from './layout';
 
 describe('card faces (D19 pure UNO style)', () => {
   it('52 distinct faces with the confirmed colours and symbols', () => {
@@ -48,7 +49,54 @@ describe('table layout (spec §11.2)', () => {
   it('trick slots, fans and piles are distinct per seat position', () => {
     const slots = (['bottom', 'left', 'top', 'right'] as const).map((p) => trickSlot(p, 0, 'HA').p);
     expect(new Set(slots.map((p) => `${p[0].toFixed(2)},${p[2].toFixed(2)}`)).size).toBe(4);
-    expect(standingFan('left', 13)).toHaveLength(13);
     expect(pileSlot('top', 3).p[1]).toBeGreaterThan(pileSlot('top', 0).p[1]);
+  });
+});
+
+describe('held fans (D22 — real hands)', () => {
+  const quat = (x: Xform) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x.r[0], x.r[1], x.r[2], 'YXZ'));
+  const local = (x: Xform, lx: number, ly: number, lz = 0) =>
+    new THREE.Vector3(lx, ly, lz).multiplyScalar(x.s ?? 1).applyQuaternion(quat(x)).add(new THREE.Vector3(...x.p));
+
+  it('every card pivots from the same point (bottom centres meet at the hand, stacked like a real deck)', () => {
+    for (const pos of ['left', 'top', 'right'] as const) {
+      const pivot = new THREE.Vector3(...fanPivot(pos));
+      heldFan(pos, 13).forEach((x, i) => {
+        const back = new THREE.Vector3(0, 0, -1).applyQuaternion(quat(x));
+        const d = local(x, 0, -0.5).sub(pivot);
+        const along = d.dot(back); // stacking offset toward the viewer
+        expect(along).toBeCloseTo(i * FAN.depth, 5);
+        expect(d.addScaledVector(back, -along).length()).toBeLessThan(0.03); // in the fan plane: at the pivot
+      });
+      expect(FAN.depth).toBeGreaterThan(0.012 * FAN.scale); // no card cuts into the next one
+    }
+  });
+
+  it('cards open evenly into an arc; the spread grows with the number of cards and is capped', () => {
+    const angle = (fan: Xform[]) => {
+      const up = (x: Xform) => new THREE.Vector3(0, 1, 0).applyQuaternion(quat(x));
+      return up(fan[0]!).angleTo(up(fan[fan.length - 1]!));
+    };
+    expect(angle(heldFan('top', 13))).toBeCloseTo(fanSpread(13), 5);
+    expect(fanSpread(13)).toBeLessThanOrEqual(FAN.maxSpread);
+    expect(angle(heldFan('top', 5))).toBeLessThan(angle(heldFan('top', 13)));
+    const tops = heldFan('top', 9).map((x) => local(x, 0, 0.5));
+    const gaps = tops.slice(1).map((p, i) => p.distanceTo(tops[i]!));
+    for (const g of gaps) expect(g).toBeCloseTo(gaps[0]!, 2);
+    expect(heldFan('left', 1)).toHaveLength(1);
+    expect(heldFan('left', 0)).toHaveLength(0);
+  });
+
+  it('backs face the camera (side fans are turned toward it, not edge-on)', () => {
+    for (const aspect of [0.46, 16 / 9]) {
+      const cam = new THREE.Vector3(...cameraFor(aspect).position);
+      for (const pos of ['left', 'top', 'right'] as const) {
+        for (const x of heldFan(pos, 13)) {
+          const back = new THREE.Vector3(0, 0, -1).applyQuaternion(quat(x));
+          const toCam = cam.clone().sub(new THREE.Vector3(...x.p)).normalize();
+          expect(back.dot(toCam)).toBeGreaterThan(0.45);
+        }
+      }
+    }
   });
 });

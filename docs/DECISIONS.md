@@ -44,6 +44,8 @@ The owner has final authority. Nothing here changes without explicit approval.
 | D18 | Table theme | **Lebanese café terrace** — wooden table, mosaic floor tiles, string lights, Beirut evening |
 | D19 | Card faces | **Pure UNO style** (no traditional suit marks). Card names (e.g. "قص كبة") appear on long-press / hover, plus a small legend |
 | D20 | Card back | Black with a red oval and a yellow **"400"** logo (original design) |
+| D21 | Arabic game terms | Trick = **فتّة** (plural الفتّات), trump = **طرنيب**, bid = **طلب** |
+| D22 | Opponents' hidden hands | Shown as a **real held fan**: every card pivots from one point at the bottom (like a hand), backs toward the table; side fans turned toward the camera |
 
 ## Pending questions (ask before the relevant phase)
 
@@ -52,9 +54,8 @@ The owner has final authority. Nothing here changes without explicit approval.
 | P4 | Can players block / report other players? | Phase 5 |
 | P5 | Do friend requests and room invitations expire? | Phase 5 |
 | P6 | Avatar customization (upload photo, preset avatars, both)? | Phase 5 |
-| P8 | The Ace of Hearts clip belongs to its creator (عمر السوري): get permission before publishing to the app stores (or swap the one file) | Before release |
 
-P1–P3 were answered on 2026-11-30 (→ D12–D15); P7 (sound style) → D16–D17.
+P1–P3 were answered on 2026-11-30 (→ D12–D15); P7 (sound style) → D16–D17. P8 closed by the owner: the Ace of Hearts clip comes from the film *"مرحبا دولة"* and may be used.
 
 ## Approved operational defaults (Phase 3 plan, 2026-11-30)
 
