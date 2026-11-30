@@ -1,0 +1,42 @@
+# Lebanese 400
+
+Online multiplayer version of the Lebanese card game **400** (trick-taking, hearts always trump),
+played with an original UNO-styled 52-card deck. Targets: web, Android and iOS, with real-time
+multiplayer, bots, spectators, friends and private rooms.
+
+- Rules and every owner decision: [`docs/DECISIONS.md`](docs/DECISIONS.md)
+
+## Repository layout
+
+```
+packages/engine   Pure TypeScript rules engine (no I/O): deck, dealing, bidding, tricks,
+                  scoring, match state machine, redacted views, strategic bot, simulator
+apps/             server / web / mobile (coming in later phases)
+docs/             decision register
+```
+
+## Engine at a glance
+
+```ts
+import { createMatch, applyAction, playerView, chooseBotAction } from '@l400/engine';
+
+let state = createMatch({ firstDealer: 0 });            // room owner deals first
+const r = applyAction(state, { type: 'deal', seat: 0 }, secureRng);
+if (r.ok) state = r.state;                               // r.events → animations / audit log
+
+const view = playerView(state, 1);                       // only seat 1's own cards
+const action = chooseBotAction(view);                    // bot decides from its view only
+```
+
+- `applyAction` validates everything (phase, turn, ownership of the card, follow-suit, bid range)
+  and returns a new state; it never mutates its input.
+- Clients — including bots — only ever receive a `MatchView`. Other players' hands are `null`.
+  Spectator views include all four hands.
+
+## Development
+
+```bash
+pnpm install
+pnpm test        # all workspace tests
+pnpm typecheck
+```

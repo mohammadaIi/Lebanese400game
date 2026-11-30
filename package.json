@@ -1,0 +1,11 @@
+{
+  "name": "lebanese-400",
+  "private": true,
+  "description": "Lebanese 400 — online multiplayer trick-taking card game (web, Android, iOS).",
+  "packageManager": "pnpm@10.28.0",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck"
+  }
+}
