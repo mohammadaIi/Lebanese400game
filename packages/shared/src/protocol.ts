@@ -201,6 +201,8 @@ export interface RoomSnapshot {
   matchId: string | null;
   /** True while no human player is connected (the match is paused). */
   paused: boolean;
+  /** D23: spectators watch this many ms behind the live game. */
+  spectatorDelayMs: number;
   you: { userId: string; role: YourRole; seat: Seat | null; isOwner: boolean };
 }
 

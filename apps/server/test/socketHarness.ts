@@ -21,6 +21,7 @@ export const FAST: Partial<Timing> = {
   ownerGraceMs: 300,
   abandonAfterMs: 5_000,
   spectatorRequestMs: 3_000,
+  spectatorDelayMs: 400,
 };
 
 export async function startServer(timing: Partial<Timing> = FAST, realtime?: RealtimeOptions) {

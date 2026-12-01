@@ -57,7 +57,7 @@ async function boot(): Promise<void> {
       stdio: 'ignore',
       detached: true,
       // TEST-ONLY shortcut: matches end at 12 points so a full match fits in a CI run (production = 41).
-      env: { ...process.env, PORT: String(API), TIMER_SCALE: '1', PAUSE_SCALE: '0.15', BOT_MIN_MS: '30', BOT_MAX_MS: '80', TARGET_SCORE: '12', CORS_ORIGINS: BASE },
+      env: { ...process.env, PORT: String(API), TIMER_SCALE: '1', PAUSE_SCALE: '0.15', BOT_MIN_MS: '30', BOT_MAX_MS: '80', TARGET_SCORE: '12', SPECTATOR_DELAY_MS: '3000', CORS_ORIGINS: BASE },
     }),
   );
   procs.push(spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort', '--bypass-lock'], { cwd: WEB, stdio: 'ignore', detached: true }));
@@ -223,6 +223,8 @@ async function main(): Promise<void> {
       await playUntil(page, async () => (await page.locator('[data-testid^=approve-]').count()) > 0, 60_000);
       await page.locator('[data-testid^=approve-]').first().click();
       await fan.getByTestId('spectating').waitFor({ timeout: 20_000 });
+      // spectators watch behind the live game (D23 — 3 s in this test run)
+      await fan.waitForFunction(() => (window.__l400Scene?.names('card-').length ?? 0) >= 13, null, { timeout: 30_000 });
       await sleep(1500);
       await fan.screenshot({ path: path.join(OUT, 'spectator.png') });
       await fan.context().close();
@@ -259,11 +261,13 @@ async function main(): Promise<void> {
       await playUntil(page, async () => (await page.locator('[data-testid^=approve-]').count()) > 0, 60_000);
       await page.locator('[data-testid^=approve-]').first().click();
       await fan.getByTestId('spectating').waitFor({ timeout: 20_000 });
-      await sleep(800);
+      const badge = await fan.getByTestId('spectating').textContent();
+      if (!/3 s delay/.test(badge ?? '')) throw new Error(`spectator badge should show the delay, got "${badge}"`);
+      await fan.waitForFunction(() => (window.__l400Scene?.names('card-').length ?? 0) >= 13, null, { timeout: 30_000 });
       const faces = await fan.evaluate(() => window.__l400Scene?.names('card-').length ?? 0);
 
       await playUntil(page, async () => (await gameAttr(page))?.end === '1', 25 * 60_000);
-      await sleep(800);
+      await sleep(4500); // let the spectator's delayed frames (3 s) catch up before comparing sounds
       await page.screenshot({ path: path.join(OUT, 'match-end.png') });
 
       const playerAce = await aceCues(page);

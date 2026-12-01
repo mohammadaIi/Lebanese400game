@@ -14,11 +14,14 @@
  *  D14 timeout while disconnected → bot plays until the player reconnects;
  *      timeout while connected (AFK) → bot plays that one move only
  *  D15 tie decision: 60 s, then a decisive round starts automatically
+ *  D23 spectators watch 30 s behind: they only ever get frames released after the delay
  */
 import {
   type Action,
   applyAction,
   type MatchConfig,
+  type MatchView,
+  type ViewEvent,
   chooseBotAction,
   createMatch,
   eventForViewer,
@@ -75,7 +78,19 @@ export type RoomChange =
   | { type: 'kicked'; userId: string }
   /** A player left on purpose: stop sending them player data. */
   | { type: 'left'; userId: string }
-  | { type: 'spectateResult'; userId: string; approved: boolean };
+  | { type: 'spectateResult'; userId: string; approved: boolean }
+  /** A delayed frame for spectators (D23) — send to approved spectators only. */
+  | { type: 'spectatorGame'; snapshot: GameSnapshot };
+
+/** What spectators see, captured live and released after the delay. */
+interface SpectatorFrame {
+  at: number;
+  view: MatchView;
+  events: ViewEvent[];
+  timer: TurnTimer | null;
+}
+
+const SPECTATOR: Viewer = { kind: 'spectator' };
 
 export interface Logger {
   warn(obj: unknown, msg?: string): void;
@@ -124,6 +139,10 @@ export class Room {
   private abandonHandle: TimerHandle | null = null;
   private botTakeovers = [0, 0, 0, 0];
   private persistChain: Promise<void> = Promise.resolve();
+  /** Latest spectator frame already released (never newer than now − delay). */
+  private spectatorFrame: SpectatorFrame | null = null;
+  /** Release timers — separate from turn timers so finishing a match does not cancel them. */
+  private readonly spectatorTimers = new Set<TimerHandle>();
 
   constructor(
     code: string,
@@ -233,24 +252,67 @@ export class Room {
       pendingSpectators,
       matchId: this.matchId,
       paused: this.paused,
+      spectatorDelayMs: this.deps.timing.spectatorDelayMs,
       you: { userId, role, seat, isOwner },
     };
   }
 
-  /** Redacted game snapshot for one user, or null if they may not see the game. */
+  /**
+   * Redacted game snapshot for one user, or null if they may not see the game.
+   * Players get their live view. Spectators (D23) only ever get the latest frame
+   * released after the spectator delay — never the live game.
+   */
   gameSnapshotFor(userId: string, events: GameEvent[] = []): GameSnapshot | null {
     if (!this.match) return null;
     const seat = this.activeSeatOf(userId);
-    let viewer: Viewer;
-    if (seat !== null) viewer = { kind: 'player', seat };
-    else if (this.spectators.has(userId)) viewer = { kind: 'spectator' };
-    else return null;
+    if (seat === null) {
+      if (!this.spectators.has(userId) || !this.spectatorFrame) return null;
+      return this.deliverFrame(this.spectatorFrame, []);
+    }
+    const viewer: Viewer = { kind: 'player', seat };
     return {
       view: viewFor(this.match, viewer),
       events: events.map((e) => eventForViewer(e, viewer)),
       timer: this.turn.mode === 'idle' || this.paused ? null : { ...this.turn.info },
       serverTime: this.deps.clock.now(),
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // Spectator delay (D23)
+  // -------------------------------------------------------------------------
+
+  /** Record what spectators would see now; release it after the delay. */
+  private captureSpectatorFrame(events: GameEvent[]): void {
+    if (!this.match) return;
+    const frame: SpectatorFrame = {
+      at: this.deps.clock.now(),
+      view: viewFor(this.match, SPECTATOR),
+      events: events.map((e) => eventForViewer(e, SPECTATOR)),
+      timer: this.turn.mode === 'idle' || this.paused ? null : { ...this.turn.info },
+    };
+    const handle = this.deps.clock.setTimeout(() => {
+      this.spectatorTimers.delete(handle);
+      this.spectatorFrame = frame;
+      this.emit({ type: 'spectatorGame', snapshot: this.deliverFrame(frame, frame.events) });
+    }, this.deps.timing.spectatorDelayMs);
+    this.spectatorTimers.add(handle);
+  }
+
+  /** A frame as delivered: its timer shifted by the delay so countdowns match the delayed table. */
+  private deliverFrame(frame: SpectatorFrame, events: ViewEvent[]): GameSnapshot {
+    const d = this.deps.timing.spectatorDelayMs;
+    return {
+      view: frame.view,
+      events,
+      timer: frame.timer ? { ...frame.timer, startsAt: frame.timer.startsAt + d, deadline: frame.timer.deadline + d } : null,
+      serverTime: this.deps.clock.now(),
+    };
+  }
+
+  private clearSpectatorFeed(): void {
+    for (const h of this.spectatorTimers) this.deps.clock.clearTimeout(h);
+    this.spectatorTimers.clear();
   }
 
   // -------------------------------------------------------------------------
@@ -684,6 +746,7 @@ export class Room {
     this.status = 'abandoned';
     this.paused = false;
     this.clearAllTimers();
+    this.clearSpectatorFeed();
     this.persistFinish('abandoned');
     this.emit({ type: 'closed', reason: 'abandoned' });
     this.emit({ type: 'room' });
@@ -693,6 +756,7 @@ export class Room {
     if (this.status === 'playing') return this.abandon();
     this.status = 'closed';
     this.clearAllTimers();
+    this.clearSpectatorFeed();
     this.emit({ type: 'closed', reason });
     this.emit({ type: 'room' });
   }
@@ -700,6 +764,7 @@ export class Room {
   /** Stop all timers (room is being disposed). */
   dispose(): void {
     this.clearAllTimers();
+    this.clearSpectatorFeed();
   }
 
   private clearAllTimers(): void {
@@ -812,6 +877,7 @@ export class Room {
   }
 
   private emit(change: RoomChange): void {
+    if (change.type === 'game') this.captureSpectatorFrame(change.events);
     try {
       this.deps.onChange(this, change);
     } catch (err) {

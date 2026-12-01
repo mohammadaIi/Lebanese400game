@@ -27,6 +27,7 @@ const server = await createServer({
     redealPauseMs: 3_000 * pause,
     botDelayMinMs: Number(process.env.BOT_MIN_MS ?? 400),
     botDelayMaxMs: Number(process.env.BOT_MAX_MS ?? 900),
+    ...(process.env.SPECTATOR_DELAY_MS ? { spectatorDelayMs: Number(process.env.SPECTATOR_DELAY_MS) } : {}),
   },
 });
 const port = await server.listen();

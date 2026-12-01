@@ -46,6 +46,7 @@ The owner has final authority. Nothing here changes without explicit approval.
 | D20 | Card back | Black with a red oval and a yellow **"400"** logo (original design) |
 | D21 | Arabic game terms | Trick = **فتّة** (plural الفتّات), trump = **طرنيب**, bid = **طلب** |
 | D22 | Opponents' hidden hands | Shown as a **real held fan**: every card pivots from one point at the bottom (like a hand), backs toward the table; side fans turned toward the camera |
+| D23 | Spectator delay | Spectators watch **30 s behind** the live game (all hands, bids, plays, sounds). Enforced on the server: spectators never receive live data. Owner chose 30 s knowing it is partial protection (cards seen may still be unplayed) |
 
 ## Pending questions (ask before the relevant phase)
 

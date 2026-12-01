@@ -156,12 +156,43 @@ describe('spectators over sockets (D7)', () => {
     await owner.waitFor(() => (owner.room?.pendingSpectators.length ?? 0) === 1, 5_000, 'pending request');
     expect(fan.game).toBeNull(); // nothing before approval
     await owner.ok('spectate:decide', { userId: fan.user.id, approve: true });
-    await fan.waitFor(() => fan.game !== null, 5_000, 'spectator view');
+    // frames arrive with the spectator delay (D23); wait for the dealt hands to reach the spectator
+    await fan.waitFor(() => fan.game?.view.round.hands.every((h) => h?.length === 13) ?? false, 5_000, 'spectator view');
     expect(fan.game!.view.viewer).toEqual({ kind: 'spectator' });
     expect(fan.game!.view.round.hands.every((h) => h?.length === 13)).toBe(true);
     const act = await fan.emit('game:action', { seq: fan.game!.view.seq, action: { type: 'bid', amount: 3 } });
     expect(!act.ok && act.error.code).toBe('NOT_A_PLAYER');
     expect(owner.leaks).toEqual([]);
+  });
+
+  it('spectators are delayed (D23): every move reaches them at least the delay after the players, never earlier', async () => {
+    const delay = 600;
+    await boot({ ...FAST, spectatorDelayMs: delay, botDelayMinMs: 150, botDelayMaxMs: 200 });
+    const { owner, code } = await lobby(1);
+    const playerAt = new Map<number, number>();
+    const fanAt = new Map<number, number>();
+    owner.socket.on('game:state', (g: { view: { seq: number } }) => {
+      if (!playerAt.has(g.view.seq)) playerAt.set(g.view.seq, Date.now());
+    });
+    owner.autoPlay = true;
+    await owner.ok('room:start');
+    const fan = await client('Watcher');
+    fan.socket.on('game:state', (g: { view: { seq: number } }) => {
+      // never newer than what the players had `delay` ms ago
+      const newestOldEnough = Math.max(-1, ...[...playerAt].filter(([, t]) => t <= Date.now() - delay + 60).map(([seq]) => seq));
+      expect(g.view.seq).toBeLessThanOrEqual(newestOldEnough);
+      if (!fanAt.has(g.view.seq)) fanAt.set(g.view.seq, Date.now());
+    });
+    await fan.ok('spectate:request', { code });
+    await owner.waitFor(() => (owner.room?.pendingSpectators.length ?? 0) === 1, 5_000, 'request');
+    await owner.ok('spectate:decide', { userId: fan.user.id, approve: true });
+    await fan.waitFor(() => fanAt.size >= 8, 20_000, 'delayed frames');
+    for (const [seq, t] of fanAt) {
+      const p = playerAt.get(seq);
+      if (p !== undefined) expect(t - p).toBeGreaterThanOrEqual(delay - 60);
+    }
+    expect(fan.game!.view.viewer).toEqual({ kind: 'spectator' });
+    expect(fan.room!.spectatorDelayMs).toBe(delay);
   });
 
   it('denied spectators receive nothing', async () => {

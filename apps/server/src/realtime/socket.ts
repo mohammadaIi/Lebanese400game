@@ -68,10 +68,18 @@ export class Realtime {
         }
         return;
       case 'game':
+        // live play goes to players only — spectators get delayed frames (D23)
         for (const [userId, sockets] of this.presence.users(code)) {
+          if (room.isSpectator(userId)) continue;
           const snap = room.gameSnapshotFor(userId, change.events);
-          if (!snap) continue; // not a player or approved spectator → nothing
+          if (!snap) continue; // not a player → nothing
           for (const s of sockets) s.emit('game:state', snap);
+        }
+        return;
+      case 'spectatorGame':
+        for (const [userId, sockets] of this.presence.users(code)) {
+          if (!room.isSpectator(userId)) continue;
+          for (const s of sockets) s.emit('game:state', change.snapshot);
         }
         return;
       case 'closed':

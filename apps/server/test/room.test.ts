@@ -1,7 +1,7 @@
 import { expectedActor, type Seat } from '@l400/engine';
 import { describe, expect, it } from 'vitest';
 import { RoomError } from '../src/rooms/errors';
-import { clientMove, lobbyWith, playToEnd, setup, user } from './roomHelpers';
+import { clientMove, humanToAct, lobbyWith, playToEnd, setup, user } from './roomHelpers';
 
 const code = (fn: () => unknown) => {
   try {
@@ -393,6 +393,8 @@ describe('spectators (D7)', () => {
     expect(room.snapshotFor(user(2).id).pendingSpectators).toEqual([]); // only the owner sees requests
     expect(code(() => room.decideSpectator(user(2).id, fan.id, true))).toBe('NOT_OWNER');
     room.decideSpectator(owner.id, fan.id, true);
+    expect(room.gameSnapshotFor(fan.id)).toBeNull(); // D23: nothing until 30 s have passed
+    ctx.clock.advance(30_000);
     const spec = room.gameSnapshotFor(fan.id)!.view;
     expect(spec.round.hands.every((h) => h?.length === 13)).toBe(true);
     const player = room.gameSnapshotFor(user(2).id)!.view;
@@ -408,5 +410,91 @@ describe('spectators (D7)', () => {
     ctx.clock.advance(60_000);
     expect(room.roleOf(user(60).id).role).toBe('none');
     expect(ctx.changes.some((c) => c.change.type === 'spectateResult' && !c.change.approved)).toBe(true);
+  });
+});
+
+describe('spectator delay (D23 — 30 s behind)', () => {
+  /** Owner + 1 human + 2 bots, started; records when each live move and each spectator frame happened. */
+  function watched() {
+    const ctx = setup();
+    const { room, owner, humans } = lobbyWith(ctx, 1);
+    const live: { seq: number; at: number; deadline: number | null }[] = [];
+    const frames: { seq: number; at: number; deadline: number | null; events: number }[] = [];
+    ctx.deps.onChange = (r, c) => {
+      if (c.type === 'game') {
+        const t = r.gameSnapshotFor(owner.id)!.timer;
+        live.push({ seq: r.match!.seq, at: ctx.clock.now(), deadline: t ? t.deadline : null });
+      }
+      if (c.type === 'spectatorGame') {
+        frames.push({ seq: c.snapshot.view.seq, at: ctx.clock.now(), deadline: c.snapshot.timer?.deadline ?? null, events: c.snapshot.events.length });
+      }
+    };
+    room.start(owner.id);
+    return { ctx, room, owner, humans, live, frames };
+  }
+
+  it('a spectator approved mid-match never gets anything newer than 30 s', () => {
+    const { ctx, room, owner, humans, live } = watched();
+    clientMove(room, owner.id); // deal
+    const fan = user(70);
+    for (let i = 0; i < 400 && room.match!.seq < 12; i++) {
+      const h = humanToAct(room, humans);
+      if (h) clientMove(room, h.id);
+      else ctx.clock.advance(500);
+    }
+    room.requestSpectate(fan);
+    room.decideSpectator(owner.id, fan.id, true);
+    for (let k = 0; k < 120; k++) {
+      ctx.clock.advance(997);
+      const h = humanToAct(room, humans);
+      if (h && k % 3 === 0) clientMove(room, h.id);
+      const seen = room.gameSnapshotFor(fan.id);
+      if (!seen) continue;
+      // the newest live move that is at least 30 s old
+      const due = live.filter((l) => l.at <= ctx.clock.now() - 30_000).at(-1);
+      expect(due).toBeDefined();
+      expect(seen.view.seq).toBe(due!.seq);
+      expect(seen.view.round.hands.every((hand) => hand !== null)).toBe(true); // still all four hands
+    }
+  });
+
+  it('each frame is released exactly 30 s after its move, in order, with the timer shifted by 30 s', () => {
+    const { ctx, room, owner, humans, live, frames } = watched();
+    clientMove(room, owner.id);
+    for (let i = 0; i < 300 && room.match!.seq < 20; i++) {
+      const h = humanToAct(room, humans);
+      if (h) clientMove(room, h.id);
+      else ctx.clock.advance(400);
+    }
+    ctx.clock.advance(31_000);
+    expect(frames.length).toBeGreaterThanOrEqual(live.length - 2);
+    frames.forEach((f, i) => {
+      expect(f.at).toBe(live[i]!.at + 30_000);
+      expect(f.seq).toBe(live[i]!.seq);
+      if (live[i]!.deadline !== null) expect(f.deadline).toBe(live[i]!.deadline! + 30_000);
+    });
+    expect(frames.some((f) => f.events > 0)).toBe(true); // frames carry the events for animations
+  });
+
+  it('spectators still see the end of the match; closing a room stops the feed', () => {
+    const { ctx, room, humans, frames } = watched();
+    playToEnd(ctx, room, humans);
+    const endSeq = room.match!.seq;
+    ctx.clock.advance(30_000);
+    expect(frames.at(-1)!.seq).toBe(endSeq); // final frame released after the match finished
+
+    const b = watched();
+    clientMove(b.room, b.owner.id);
+    const before = b.frames.length;
+    b.room.abandon();
+    b.ctx.clock.advance(60_000);
+    expect(b.frames.length).toBe(before);
+  });
+
+  it('players are not delayed', () => {
+    const { room, owner, live } = watched();
+    clientMove(room, owner.id);
+    expect(room.gameSnapshotFor(owner.id)!.view.seq).toBe(room.match!.seq);
+    expect(live.at(-1)!.seq).toBe(room.match!.seq);
   });
 });

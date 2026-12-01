@@ -27,6 +27,7 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
   const [modal, setModal] = useState<'scores' | 'legend' | 'leave' | null>(null);
   const mySeat = display.viewerSeat;
   const spectator = room.you.role === 'spectator';
+  const delaySec = Math.round((room.spectatorDelayMs ?? 0) / 1000);
   const idle = !display.busy;
 
   const timer = game?.timer ?? null;
@@ -138,7 +139,12 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
 
       {spectator && (
         <div className="absolute left-2 top-16 z-20 rounded-full bg-uno-blue/80 px-4 py-1 text-sm font-bold" data-testid="spectating">
-          👁 {t('game.spectating')}
+          👁 {t('game.spectating')} · {t('game.delayed', { s: delaySec })}
+        </div>
+      )}
+      {spectator && !game && (
+        <div className="absolute inset-x-0 top-[42%] z-20 flex justify-center px-6 text-center" data-testid="spectator-wait">
+          <div className="rounded-2xl bg-black/70 px-5 py-3 font-bold">{t('game.spectatorWait', { s: delaySec })}</div>
         </div>
       )}
       {room.paused && <div className="absolute left-1/2 top-24 z-20 -translate-x-1/2 rounded-full bg-uno-red/80 px-4 py-1 text-sm font-bold">{t('game.paused')}</div>}

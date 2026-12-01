@@ -22,6 +22,8 @@ export interface Timing {
   /** Approved default: spectator requests expire. */
   spectatorRequestMs: number;
   maxSpectators: number;
+  /** D23 — owner-confirmed: spectators watch this far behind the live game. */
+  spectatorDelayMs: number;
   /** Idle lobbies / finished rooms are removed after this long. */
   roomIdleMs: number;
 }
@@ -40,5 +42,6 @@ export const DEFAULT_TIMING: Readonly<Timing> = Object.freeze({
   abandonAfterMs: 600_000,
   spectatorRequestMs: 60_000,
   maxSpectators: 10,
+  spectatorDelayMs: 30_000,
   roomIdleMs: 600_000,
 });
