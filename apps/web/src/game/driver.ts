@@ -13,7 +13,7 @@ import { type SoundCue, soundForEvent } from '@l400/shared';
 import type { GameSnapshot } from '@l400/shared';
 
 /** Base durations in ms (divided by the current speed). */
-export const DUR = { play: 320, trickHold: 650, sweep: 380, deal: 1900, bid: 220, round: 2600, banner: 1500 } as const;
+export const DUR = { play: 320, trickHold: 650, sweep: 380, deal: 1900, bid: 220, round: 2600, banner: 1500, restartBanner: 3500 } as const;
 
 export interface Banner {
   key: string;
@@ -129,6 +129,10 @@ export class GameDriver {
   private queue: Step[] = [];
   private running = false;
   private bannerId = 0;
+  /** The match being shown — a different one means the owner restarted it (D28). */
+  private matchId: string | null = null;
+  /** Bumped whenever the display starts over; animation callbacks from before are then ignored. */
+  private generation = 0;
   private listeners = new Set<() => void>();
   private readonly schedule: (fn: () => void, ms: number) => unknown;
 
@@ -149,12 +153,16 @@ export class GameDriver {
   }
 
   reset(): void {
+    this.generation++;
     this.queue = [];
     this.running = false;
+    this.matchId = null;
     this.set(emptyDisplay());
   }
 
   push(snap: GameSnapshot): void {
+    if (this.matchId !== null && snap.matchId !== this.matchId) this.startOver(snap.restartedBy);
+    this.matchId = snap.matchId;
     if (this.state.ready) for (const e of snap.events) this.queue.push(...stepsFor(e));
     this.queue.push({ kind: 'sync', view: snap.view });
     this.pump();
@@ -172,7 +180,23 @@ export class GameDriver {
   }
 
   private later(ms: number, fn: () => void): void {
-    this.schedule(fn, Math.max(0, ms / this.state.speed));
+    const generation = this.generation;
+    this.schedule(() => {
+      if (generation === this.generation) fn();
+    }, Math.max(0, ms / this.state.speed));
+  }
+
+  /**
+   * D28 — the owner restarted the match: drop whatever was still animating from
+   * the old one, start from an empty table and tell everyone who restarted it.
+   */
+  private startOver(by: string | null): void {
+    this.generation++;
+    this.queue = [];
+    this.running = false;
+    const banner: Banner | null = by ? { key: 'game.restarted', params: { name: by }, id: ++this.bannerId } : null;
+    this.set({ ...emptyDisplay(), banner });
+    if (banner) this.later(DUR.restartBanner, () => this.state.banner?.id === banner.id && this.patch({ banner: null }));
   }
 
   private pump(): void {

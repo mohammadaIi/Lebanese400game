@@ -51,6 +51,7 @@ The owner has final authority. Nothing here changes without explicit approval.
 | D25 | Expiry of friend requests and room invitations | **They don't expire** |
 | D26 | Video stickers | The owner's 5 clips are stickers that **pop up beside the sender with sound** for the whole table. **Players only** can send (one every 3 s); spectators see and hear them with their 30 s delay. **Bots sometimes react** (about 60% after winning a trick with the Ace of Hearts, 25% after making their bid, 20% when an opponent is broken; at most one bot sticker per room every 20 s) |
 | D27 | Avatars | Each player can **upload a photo or pick a preset character** (Phase 5) |
+| D28 | Restart match | Button **«إعادة المباراة»** (فتّة stays = trick) for the **room owner only**, enforced by the server; confirmation «هل أنت متأكد أنك تريد إعادة المباراة؟ سيتم إنهاء المباراة الحالية والبدء من جديد.» with «تأكيد» / «إلغاء». **Only during a match.** Same seats and room; scores, round, bids and tricks back to zero; fresh shuffle and the **owner deals first by tapping the deck**, as at any start. A player who left stays replaced by a bot. Everyone sees "<name> restarted the match"; spectators at their delay. The old match is kept as "restarted" (no result) |
 
 ## Pending questions (ask before the relevant phase)
 

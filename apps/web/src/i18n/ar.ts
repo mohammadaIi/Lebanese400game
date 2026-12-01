@@ -104,6 +104,10 @@ export const ar: Strings = {
     leaveFinal: 'رح يلعب بوت مكانك حتى آخر المباراة، وما فيك ترجع عليها.',
     chooseOwner: 'اختر صاحب الغرفة الجديد',
     leaveLobby: 'بدّك تطلع من الغرفة؟',
+    restart: 'إعادة المباراة',
+    restartQuestion: 'هل أنت متأكد أنك تريد إعادة المباراة؟ سيتم إنهاء المباراة الحالية والبدء من جديد.',
+    confirm: 'تأكيد',
+    restarted: '{{name}} أعاد المباراة من البداية',
     status: { bot: 'بوت', disconnected: 'غير متصل', botPlaying: 'بوت عم يلعب', left: 'غادر' },
   },
   legend: {

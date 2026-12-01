@@ -25,7 +25,8 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
   const now = useNow();
   const [selected, setSelected] = useState<CardId | null>(null);
   const [pending, setPending] = useState(false);
-  const [modal, setModal] = useState<'scores' | 'legend' | 'leave' | null>(null);
+  const [modal, setModal] = useState<'scores' | 'legend' | 'leave' | 'restart' | null>(null);
+  const [restarting, setRestarting] = useState(false);
   const mySeat = display.viewerSeat;
   const spectator = room.you.role === 'spectator';
   const delaySec = Math.round((room.spectatorDelayMs ?? 0) / 1000);
@@ -96,6 +97,15 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
     nav('/');
   }
 
+  // D28 — only the room owner, only while the match is on (the server checks this too)
+  const canRestart = room.you.isOwner && !spectator && room.status === 'playing' && display.phase !== 'matchEnd';
+  async function restart() {
+    setRestarting(true);
+    await act('game:restart');
+    setRestarting(false);
+    setModal(null);
+  }
+
   const turnName = display.turn !== null ? seatName(room, display.turn) : '';
   const selectedName = selected ? getCard(selected).displayName[i18n.language === 'ar' ? 'ar' : 'en'] : null;
   const teamA = (display.scores[0] ?? 0) + (display.scores[2] ?? 0);
@@ -118,23 +128,30 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
 
       {/* top bar */}
       <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 bg-gradient-to-b from-black/60 to-transparent p-2">
-        <button className="btn btn-ghost !px-3 !py-1.5" onClick={() => setModal('leave')} data-testid="leave">
-          🚪
-        </button>
-        <div className="flex items-center gap-3 rounded-full bg-black/40 px-3 py-1 text-sm font-bold" dir="ltr">
-          <span className="opacity-80">{display.decisive ? `⚡ ${t('game.decisive')}` : t('game.round', { n: display.roundNumber })}</span>
+        <div className="flex shrink-0 gap-1">
+          <button className="btn btn-ghost !px-2.5 !py-1.5 sm:!px-3" onClick={() => setModal('leave')} data-testid="leave">
+            🚪
+          </button>
+          {canRestart && (
+            <button className="btn btn-ghost !px-2.5 !py-1.5 sm:!px-3" onClick={() => setModal('restart')} aria-label={t('game.restart')} title={t('game.restart')} data-testid="restart">
+              🔄
+            </button>
+          )}
+        </div>
+        <div className="flex min-w-0 items-center gap-3 rounded-full bg-black/40 px-3 py-1 text-sm font-bold" dir="ltr">
+          <span className="truncate opacity-80">{display.decisive ? `⚡ ${t('game.decisive')}` : t('game.round', { n: display.roundNumber })}</span>
           <span className="text-team-a">{teamA}</span>
           <span className="opacity-50">:</span>
           <span className="text-team-b">{teamB}</span>
         </div>
-        <div className="flex gap-1">
-          <button className="btn btn-ghost !px-3 !py-1.5" onClick={() => setModal('scores')} data-testid="open-scores">
+        <div className="flex shrink-0 gap-1">
+          <button className="btn btn-ghost !px-2.5 !py-1.5 sm:!px-3" onClick={() => setModal('scores')} data-testid="open-scores">
             📊
           </button>
-          <button className="btn btn-ghost !px-3 !py-1.5" onClick={() => setModal('legend')} aria-label={t('common.help')}>
+          <button className="btn btn-ghost !px-2.5 !py-1.5 sm:!px-3" onClick={() => setModal('legend')} aria-label={t('common.help')}>
             ❓
           </button>
-          <SettingsButton className="!py-1.5" />
+          <SettingsButton className="!px-2.5 !py-1.5 sm:!px-3" />
         </div>
       </header>
 
@@ -202,6 +219,19 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
 
       {modal === 'scores' && <ScoreboardModal room={room} display={display} onClose={() => setModal(null)} />}
       {modal === 'legend' && <LegendModal onClose={() => setModal(null)} />}
+      {modal === 'restart' && (
+        <Modal title={t('game.restart')} onClose={() => setModal(null)} testId="restart-dialog">
+          <p className="mb-4 opacity-90">{t('game.restartQuestion')}</p>
+          <div className="flex gap-2">
+            <button className="btn btn-red flex-1" disabled={restarting} onClick={() => void restart()} data-testid="confirm-restart">
+              {t('game.confirm')}
+            </button>
+            <button className="btn btn-ghost flex-1" onClick={() => setModal(null)} data-testid="cancel-restart">
+              {t('common.cancel')}
+            </button>
+          </div>
+        </Modal>
+      )}
       {modal === 'leave' && (
         <Modal title={t('game.leaveTitle')} onClose={() => setModal(null)} testId="leave-dialog">
           {!spectator && display.phase !== 'matchEnd' && <p className="mb-3 opacity-90">{t('game.leaveFinal')}</p>}

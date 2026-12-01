@@ -327,6 +327,57 @@ async function main(): Promise<void> {
       return `${tricks} tricks played by two browsers in room ${code}`;
     });
 
+    await check('restart (D28): only the host has the button; after confirming, both players start over at round 1, 0:0', async () => {
+      const { page: a, watch: aw } = await newPage(browser, { size: [800, 500] });
+      await login(a, 'Host');
+      const code = await createRoom(a);
+      const { page: b, watch: bw } = await newPage(browser, { size: [800, 500] });
+      await login(b, 'Friend', `/join/${code}`);
+      await b.getByTestId('lobby').waitFor({ timeout: 20_000 });
+      await b.getByTestId('ready').click();
+      await a.getByTestId('fill-bots').click();
+      await sleep(300);
+      await a.getByTestId('start').click();
+      const tricks = (p: Page) =>
+        p.evaluate(() => {
+          let n = 0;
+          document.querySelectorAll('[data-testid^=badge-] span[title]').forEach((s) => {
+            const m = s.textContent?.match(/🃏\s*(\d+)/);
+            if (m) n += Number(m[1]);
+          });
+          return n;
+        });
+      const end = Date.now() + 4 * 60_000;
+      while (Date.now() < end && (await tricks(a)) < 1) {
+        await step(a);
+        await step(b);
+      }
+      if ((await tricks(a)) < 1) throw new Error('no trick was won before restarting');
+      if (await b.getByTestId('restart').count()) throw new Error('only the host may see the restart button');
+
+      await a.getByTestId('restart').click();
+      await a.getByTestId('cancel-restart').click();
+      if (await a.getByTestId('restart-dialog').count()) throw new Error('cancel should close the dialog');
+      if ((await tricks(a)) < 1) throw new Error('cancel must not restart anything');
+      await a.getByTestId('restart').click();
+      await a.getByTestId('confirm-restart').click();
+
+      for (const p of [a, b]) await p.getByTestId('banner').filter({ hasText: 'Host restarted the match' }).waitFor({ timeout: 10_000 });
+      for (const [who, p] of [['host', a], ['friend', b]] as const) {
+        const g = await gameAttr(p);
+        if (g?.phase !== 'dealing') throw new Error(`${who}: expected a new deal, got ${g?.phase}`);
+        if ((await tricks(p)) !== 0) throw new Error(`${who}: tricks should be back to 0`);
+        const score = await p.locator('header').textContent();
+        if (!/Round 1\s*0\s*:\s*0/.test(score ?? '')) throw new Error(`${who}: expected "Round 1 0 : 0", got "${score}"`);
+      }
+      if ((await gameAttr(a))?.candeal !== '1') throw new Error('the host should deal first');
+      const errs = [...aw.errors, ...bw.errors].filter((e) => !/GPU stall|THREE\.Clock|WebGL/.test(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      await a.context().close();
+      await b.context().close();
+      return 'friend had no button; cancel kept the match; confirm restarted it for both (banner, round 1, 0:0, tricks 0, host deals)';
+    });
+
     await check('stickers (D26): both players see and hear each sticker once; the spectator gets them after the delay', async () => {
       const { page: a, watch: aw } = await newPage(browser, { size: [800, 500] });
       await login(a, 'Host');

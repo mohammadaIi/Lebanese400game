@@ -27,7 +27,8 @@ export const matches = pgTable(
   {
     id: uuid('id').primaryKey(),
     roomCode: text('room_code').notNull(),
-    status: text('status', { enum: ['in_progress', 'completed', 'abandoned'] }).notNull(),
+    // plain text column (no DB enum): adding a value needs no migration
+    status: text('status', { enum: ['in_progress', 'completed', 'abandoned', 'restarted'] }).notNull(),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
     endedAt: timestamp('ended_at', { withTimezone: true }),
     outcome: text('outcome', { enum: ['win', 'tie'] }),

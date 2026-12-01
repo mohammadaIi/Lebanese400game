@@ -34,7 +34,9 @@ function setup() {
   return { time, cues, driver };
 }
 
-const snap = (state: MatchState, viewer: Viewer, events: GameEvent[] = []): GameSnapshot => ({
+const snap = (state: MatchState, viewer: Viewer, events: GameEvent[] = [], matchId = 'm1', restartedBy: string | null = null): GameSnapshot => ({
+  matchId,
+  restartedBy,
   view: viewer.kind === 'player' ? playerView(state, viewer.seat) : spectatorView(state),
   events: events.map((e) => eventForViewer(e, viewer)),
   timer: null,
@@ -128,5 +130,69 @@ describe('GameDriver', () => {
     const order = cues.map((c) => c.cue).filter((c) => c === 'cardPlay' || c === 'aceOfHearts' || c === 'trickWon');
     expect(order.at(-1)).toBe('trickWon');
     expect(order.length).toBe(5);
+  });
+
+  it('a restarted match (new match id) drops the old animations at once, ignores their late timers and says who restarted it (D28)', () => {
+    let s = createMatch({ firstDealer: 0 });
+    const rng = seededRng(5);
+    const { driver, cues, time } = setup();
+    const viewer: Viewer = { kind: 'player', seat: 1 };
+    driver.push(snap(s, viewer));
+    const act = (a: Parameters<typeof applyAction>[1]) => {
+      const r = applyAction(s, a, rng);
+      if (!r.ok) throw new Error(r.error.code);
+      s = r.state;
+      driver.push(snap(s, viewer, r.events));
+    };
+    act({ type: 'deal', seat: 0 });
+    time.advance(DUR.deal);
+    for (const seat of [1, 2, 3, 0] as const) act({ type: 'bid', seat, amount: 4 });
+    time.advance(5_000);
+    for (let i = 0; i < 4; i++) {
+      const seat = s.round.turn as Seat;
+      act({ type: 'play', seat, cardId: legalCardsFor(s, seat)[0]! });
+    }
+    // advance until the trick is being held on the table — its sweep (piles + 1, sound) is still pending
+    for (let i = 0; i < 200 && driver.state.trickWinner === null; i++) time.advance(10);
+    expect(driver.state.trickWinner).not.toBeNull();
+    expect(driver.state.piles).toEqual([0, 0, 0, 0]);
+
+    const fresh = { ...createMatch({ firstDealer: 0 }), seq: s.seq + 1 };
+    driver.push(snap(fresh, viewer, [], 'm2', 'Mohammad'));
+    const d = driver.state;
+    expect(d.banner).toMatchObject({ key: 'game.restarted', params: { name: 'Mohammad' } });
+    expect(d.phase).toBe('dealing');
+    expect(d.dealing).toBe(false);
+    expect(d.bids).toEqual([null, null, null, null]);
+    expect(d.scores).toEqual([0, 0, 0, 0]);
+    expect(d.handCounts).toEqual([0, 0, 0, 0]);
+    expect(d.roundNumber).toBe(1);
+    expect(driver.idle).toBe(true);
+
+    const soundsBefore = cues.length;
+    time.advance(3_000); // the old trick's hold and sweep timers fire now — and must change nothing
+    expect(cues.length).toBe(soundsBefore); // no late 'trickWon'
+    expect(driver.state.piles).toEqual([0, 0, 0, 0]);
+    expect(driver.state.trickWinner).toBeNull();
+    expect(driver.state.table).toEqual([]);
+    expect(driver.state.handCounts).toEqual([0, 0, 0, 0]);
+    time.advance(DUR.restartBanner);
+    expect(driver.state.banner).toBeNull();
+
+    // the new match then animates normally
+    const r = applyAction(fresh, { type: 'deal', seat: 0 }, rng);
+    if (!r.ok) throw new Error(r.error.code);
+    driver.push(snap(r.state, viewer, r.events, 'm2', 'Mohammad'));
+    expect(driver.state.dealing).toBe(true);
+    time.advance(DUR.deal);
+    expect(driver.state.hands[1]).toHaveLength(13);
+    expect(driver.state.banner).toBeNull(); // only announced once, when the match changed
+  });
+
+  it('joining or reconnecting into a restarted match shows no restart banner', () => {
+    const { driver } = setup();
+    driver.push(snap(createMatch({ firstDealer: 2 }), { kind: 'player', seat: 0 }, [], 'm7', 'Rami'));
+    expect(driver.state.ready).toBe(true);
+    expect(driver.state.banner).toBeNull();
   });
 });

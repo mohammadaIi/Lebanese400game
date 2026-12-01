@@ -16,6 +16,7 @@
  *  D15 tie decision: 60 s, then a decisive round starts automatically
  *  D23 spectators watch 30 s behind: they only ever get frames released after the delay
  *  D26 video stickers: players only, one per 3 s; spectators get them with their delay; bots sometimes react
+ *  D28 the owner can restart a match in progress: same seats, scores back to 0, the owner deals first
  */
 import {
   type Action,
@@ -101,6 +102,8 @@ export const BOT_STICKERS = {
 /** What spectators see, captured live and released after the delay. */
 interface SpectatorFrame {
   at: number;
+  matchId: string;
+  restartedBy: string | null;
   view: MatchView;
   events: ViewEvent[];
   timer: TurnTimer | null;
@@ -143,6 +146,8 @@ export class Room {
   paused = false;
   match: MatchState | null = null;
   matchId: string | null = null;
+  /** D28 — who restarted the current match (null when it was started from the lobby). */
+  restartedBy: string | null = null;
   lastActivityAt: number;
 
   private readonly seats: Occupant[] = [{ kind: 'empty' }, { kind: 'empty' }, { kind: 'empty' }, { kind: 'empty' }];
@@ -290,6 +295,8 @@ export class Room {
     }
     const viewer: Viewer = { kind: 'player', seat };
     return {
+      matchId: this.matchId as string,
+      restartedBy: this.restartedBy,
       view: viewFor(this.match, viewer),
       events: events.map((e) => eventForViewer(e, viewer)),
       timer: this.turn.mode === 'idle' || this.paused ? null : { ...this.turn.info },
@@ -306,6 +313,8 @@ export class Room {
     if (!this.match) return;
     const frame: SpectatorFrame = {
       at: this.deps.clock.now(),
+      matchId: this.matchId as string,
+      restartedBy: this.restartedBy,
       view: viewFor(this.match, SPECTATOR),
       events: events.map((e) => eventForViewer(e, SPECTATOR)),
       timer: this.turn.mode === 'idle' || this.paused ? null : { ...this.turn.info },
@@ -322,6 +331,8 @@ export class Room {
   private deliverFrame(frame: SpectatorFrame, events: ViewEvent[]): GameSnapshot {
     const d = this.deps.timing.spectatorDelayMs;
     return {
+      matchId: frame.matchId,
+      restartedBy: frame.restartedBy,
       view: frame.view,
       events,
       timer: frame.timer ? { ...frame.timer, startsAt: frame.timer.startsAt + d, deadline: frame.timer.deadline + d } : null,
@@ -558,12 +569,41 @@ export class Room {
     if (this.humans().some((h) => h.userId !== this.ownerUserId && !h.ready)) {
       throw new RoomError('NOT_READY', 'Every player must be ready');
     }
-    const ownerSeat = this.activeSeatOf(this.ownerUserId) as Seat;
-    this.match = createMatch({ firstDealer: ownerSeat, config: this.deps.matchConfig }); // spec §5.1: the owner deals first
-    this.matchId = this.deps.newId();
     this.status = 'playing';
-    this.botTakeovers = [0, 0, 0, 0];
     for (const h of this.humans()) h.control = 'human';
+    this.beginMatch(0, null);
+  }
+
+  /**
+   * D28 — the owner starts the match over: the current match ends (stored as
+   * 'restarted', no result) and a fresh one begins with the same seats, scores
+   * back to 0 and the owner as first dealer (they tap the deck, as at any start).
+   * Who is asking always comes from the authenticated user, never the client.
+   */
+  restart(userId: string): void {
+    this.requireOwner(userId); // other players, spectators and outsiders are refused
+    if (this.status !== 'playing' || !this.match) throw new RoomError('NOT_PLAYING', 'No match in progress');
+    const ownerSeat = this.activeSeatOf(this.ownerUserId);
+    if (ownerSeat === null) throw new RoomError('NOT_A_PLAYER', 'The room owner must be playing in this match');
+    const owner = this.human(ownerSeat);
+    this.clearTurn();
+    this.persistFinish('restarted');
+    // The new match continues the sequence, so a move sent before the restart can
+    // never be applied to the new match (it fails as STALE_SEQ).
+    this.beginMatch(this.match.seq + 1, owner.displayName);
+  }
+
+  /**
+   * A new match on the current seats: the owner deals first (spec §5.1). Each
+   * seat keeps its control — players who left stay replaced by a bot (leaving is
+   * final), disconnected players get their seat back when they return (D14).
+   */
+  private beginMatch(startSeq: number, restartedBy: string | null): void {
+    const ownerSeat = this.activeSeatOf(this.ownerUserId) as Seat;
+    this.match = { ...createMatch({ firstDealer: ownerSeat, config: this.deps.matchConfig }), seq: startSeq };
+    this.matchId = this.deps.newId();
+    this.restartedBy = restartedBy;
+    this.botTakeovers = [0, 0, 0, 0];
     const matchId = this.matchId;
     const players = SEATS.map((s) => {
       const o = this.seats[s] as Occupant;
@@ -573,6 +613,10 @@ export class Room {
     });
     const startedAt = new Date(this.deps.clock.now());
     this.persist(() => this.deps.repo.createMatch({ id: matchId, roomCode: this.code, startedAt, players }));
+    for (const s of SEATS) {
+      const o = this.seats[s] as Occupant;
+      if (o.kind === 'human' && o.left) this.persist(() => this.deps.repo.markPlayerLeft(matchId, s, startedAt));
+    }
     this.touch();
     // Schedule the dealer's timer first so the very first snapshot carries it.
     if (!this.hasConnectedHuman()) this.pause();
@@ -998,7 +1042,7 @@ export class Room {
     }
   }
 
-  private persistFinish(status: 'completed' | 'abandoned'): void {
+  private persistFinish(status: 'completed' | 'abandoned' | 'restarted'): void {
     const matchId = this.matchId;
     const m = this.match;
     if (!matchId || !m) return;

@@ -216,6 +216,8 @@ export class Realtime {
 
     on('game:action', ({ seq, action }) => current().act(user.id, seq, action));
     on('game:sticker', ({ stickerId }) => current().sendSticker(user.id, stickerId));
+    // D28 — owner only; the room checks the authenticated user, never anything the client claims
+    on('game:restart', () => current().restart(user.id));
 
     on('me:activeRoom', () => {
       const room = this.manager.activeRoomOf(user.id);

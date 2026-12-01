@@ -31,7 +31,7 @@ export function SettingsButton({ className = '' }: { className?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className={`btn btn-ghost !px-3 !py-2 ${className}`} onClick={() => setOpen(true)} aria-label={t('common.settings')} data-testid="open-settings">
+      <button className={`btn btn-ghost ${className || '!px-3 !py-2'}`} onClick={() => setOpen(true)} aria-label={t('common.settings')} data-testid="open-settings">
         ⚙️
       </button>
       {open && <SettingsModal onClose={() => setOpen(false)} />}

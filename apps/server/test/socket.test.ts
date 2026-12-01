@@ -232,6 +232,58 @@ describe('spectators over sockets (D7)', () => {
     expect(!bogus.ok && bogus.error.code).toBe('BAD_REQUEST');
   });
 
+  it('restart (D28): only the owner, enforced by the server; players switch at once, spectators after the delay', async () => {
+    const delay = 500;
+    await boot({ ...FAST, spectatorDelayMs: delay });
+    const { owner, others, code } = await lobby(2);
+    const guest = others[0]!;
+    await owner.ok('room:start');
+    const fan = await client('RestartFan');
+    await fan.ok('spectate:request', { code });
+    await owner.waitFor(() => (owner.room?.pendingSpectators.length ?? 0) === 1, 5_000, 'request');
+    await owner.ok('spectate:decide', { userId: fan.user.id, approve: true });
+    await fan.waitFor(() => fan.room?.you.role === 'spectator', 5_000, 'approved');
+    await owner.ok('game:action', { seq: owner.game!.view.seq, action: { type: 'deal' } });
+    await guest.waitFor(() => guest.game?.view.phase === 'bidding', 5_000, 'bidding');
+    const oldId = owner.game!.matchId;
+    await fan.waitFor(() => fan.game?.matchId === oldId, 3_000, 'spectator on the old match');
+
+    // straight to the server: nobody but the owner, whatever the client sends
+    for (const c of [guest, fan]) {
+      const r = await c.emit('game:restart', {});
+      expect(!r.ok && r.error.code, c.name).toBe('NOT_OWNER');
+    }
+    const forged = await guest.emit('game:restart', { asOwner: true, userId: owner.user.id });
+    expect(!forged.ok && forged.error.code).toBe('BAD_REQUEST');
+    expect(owner.game!.matchId).toBe(oldId);
+
+    const staleSeq = guest.game!.view.seq;
+    const t0 = Date.now();
+    await owner.ok('game:restart', {});
+    for (const c of [owner, guest]) {
+      await c.waitFor(() => c.game?.matchId !== oldId, 2_000, `${c.name} on the new match`);
+      const g = c.game!;
+      expect(g.restartedBy).toBe('Owner');
+      expect(g.view.phase).toBe('dealing');
+      expect(g.view.scores).toEqual([0, 0, 0, 0]);
+      expect(g.view.round.number).toBe(1);
+      expect(g.view.round.dealer).toBe(0);
+      expect(g.view.round.bids).toEqual([null, null, null, null]);
+      expect(g.view.history).toEqual([]);
+    }
+    expect(Date.now() - t0).toBeLessThan(delay);
+    expect(fan.game!.matchId).toBe(oldId); // spectators: not yet (D23)
+    expect(owner.room!.matchId).toBe(owner.game!.matchId);
+    const stale = await guest.emit('game:action', { seq: staleSeq, action: { type: 'bid', amount: 3 } });
+    expect(!stale.ok && stale.error.code).toBe('STALE_SEQ');
+
+    await fan.waitFor(() => fan.game?.matchId === owner.game!.matchId, 3_000, 'spectator on the new match');
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(delay - 50);
+    expect(fan.game!.restartedBy).toBe('Owner');
+    expect(owner.leaks).toEqual([]);
+    expect(guest.leaks).toEqual([]);
+  });
+
   it('denied spectators receive nothing', async () => {
     await boot({ ...FAST, botDelayMinMs: 200, botDelayMaxMs: 300 });
     const { owner, code } = await lobby(1);

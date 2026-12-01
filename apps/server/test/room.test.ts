@@ -605,3 +605,128 @@ describe('video stickers (D26)', () => {
     expect(['tease', 'any']).toContain(STICKERS.find((st) => st.id === sent[0]!.stickerId)!.mood);
   });
 });
+
+describe('restart match (D28 — owner only)', () => {
+  /** Humans act at once; bots and timers run on the clock — until `done()` holds. */
+  function playUntil(ctx: ReturnType<typeof setup>, room: ReturnType<typeof lobbyWith>['room'], humans: ReturnType<typeof user>[], done: () => boolean) {
+    for (let i = 0; i < 20_000 && !done(); i++) {
+      const h = humanToAct(room, humans);
+      if (h) {
+        clientMove(room, h.id);
+        continue;
+      }
+      const before = room.match!.seq;
+      ctx.clock.runUntil(() => room.match!.seq !== before || done());
+    }
+    if (!done()) throw new Error('condition never reached');
+  }
+
+  it('only the owner can restart, and only while a match is in progress', () => {
+    const ctx = setup();
+    const { room, owner, others, humans } = lobbyWith(ctx, 1);
+    expect(code(() => room.restart(owner.id))).toBe('NOT_PLAYING'); // lobby
+    room.start(owner.id);
+    const fan = user(80);
+    room.requestSpectate(fan);
+    room.decideSpectator(owner.id, fan.id, true);
+    const before = room.matchId;
+    expect(code(() => room.restart(others[0]!.id))).toBe('NOT_OWNER'); // another player
+    expect(code(() => room.restart(fan.id))).toBe('NOT_OWNER'); // a spectator
+    expect(code(() => room.restart(user(99).id))).toBe('NOT_OWNER'); // an outsider
+    expect(room.matchId).toBe(before); // nothing happened
+    playToEnd(ctx, room, humans);
+    expect(code(() => room.restart(owner.id))).toBe('NOT_PLAYING'); // the match is over
+  });
+
+  it('same seats and spectators; scores, round, bids and tricks start over; the owner deals a fresh 52-card deck', async () => {
+    const ctx = setup();
+    const { room, owner, others, humans } = lobbyWith(ctx, 1);
+    room.start(owner.id);
+    const fan = user(81);
+    room.requestSpectate(fan);
+    room.decideSpectator(owner.id, fan.id, true);
+    // well into the match: a round scored and a trick of the next round won
+    playUntil(ctx, room, humans, () => room.match!.history.length >= 1 && room.match!.round.tricksWon.some((n) => n > 0));
+    ctx.clock.advance(30_000); // the spectator's delayed view catches up with the old match
+    const fanBefore = room.gameSnapshotFor(fan.id)!;
+    const old = { id: room.matchId!, seq: room.match!.seq, seats: room.snapshotFor(owner.id).seats, scores: [...room.match!.scores] };
+    expect(old.scores.some((s) => s !== 0)).toBe(true);
+
+    const changesBefore = ctx.changes.length;
+    room.restart(owner.id);
+
+    const m = room.match!;
+    expect(room.matchId).not.toBe(old.id);
+    expect(room.restartedBy).toBe('Player1');
+    expect(room.status).toBe('playing');
+    expect(m.phase).toBe('dealing');
+    expect(m.scores).toEqual([0, 0, 0, 0]);
+    expect(m.history).toEqual([]);
+    expect(m.result).toBeNull();
+    expect(m.decisiveRoundsPlayed).toBe(0);
+    expect(m.round.number).toBe(1);
+    expect(m.round.dealer).toBe(0); // the owner's seat deals first
+    expect(m.round.bids).toEqual([null, null, null, null]);
+    expect(m.round.tricksWon).toEqual([0, 0, 0, 0]);
+    expect(m.round.currentTrick).toBeNull();
+    expect(m.seq).toBe(old.seq + 1); // the sequence continues: no old move can land in the new match
+    expect(room.snapshotFor(owner.id).seats).toEqual(old.seats);
+    expect(room.snapshotFor(owner.id).spectators.map((s) => s.userId)).toEqual([fan.id]);
+    // everyone is told: the room and the new game state
+    expect(ctx.changes.slice(changesBefore).map((c) => c.change.type)).toEqual(['room', 'game']);
+
+    // players see the new match at once — the owner's turn to deal, with a fresh timer
+    for (const h of humans) {
+      const snap = room.gameSnapshotFor(h.id)!;
+      expect(snap.matchId).toBe(room.matchId);
+      expect(snap.restartedBy).toBe('Player1');
+      expect(snap.view.scores).toEqual([0, 0, 0, 0]);
+      expect(snap.timer?.actor).toEqual({ kind: 'seat', seat: 0, action: 'deal' });
+    }
+    // spectators only after their 30 s delay (D23)
+    expect(room.gameSnapshotFor(fan.id)!.matchId).toBe(fanBefore.matchId);
+    expect(fanBefore.matchId).toBe(old.id);
+
+    // a move from before the restart is refused; the owner deals a fresh deck
+    expect(code(() => room.act(others[0]!.id, old.seq, { type: 'bid', amount: 3 }))).toBe('STALE_SEQ');
+    expect(code(() => room.act(owner.id, old.seq, { type: 'deal' }))).toBe('STALE_SEQ');
+    expect(code(() => room.act(others[0]!.id, m.seq, { type: 'deal' }))).toBe('NOT_DEALER');
+    room.act(owner.id, m.seq, { type: 'deal' });
+    const hands = room.match!.round.hands;
+    expect(hands.map((h) => h.length)).toEqual([13, 13, 13, 13]);
+    expect(new Set(hands.flat()).size).toBe(52);
+
+    ctx.clock.advance(30_000);
+    const fanAfter = room.gameSnapshotFor(fan.id)!;
+    expect(fanAfter.matchId).toBe(room.matchId);
+    expect(fanAfter.restartedBy).toBe('Player1');
+
+    // the old match is kept as 'restarted' (no result); the new one has the same players
+    await room.flush();
+    const oldRec = ctx.repo.matches.get(old.id)!;
+    expect(oldRec.finished?.status).toBe('restarted');
+    expect(oldRec.finished?.result).toBeNull();
+    const newRec = ctx.repo.matches.get(room.matchId!)!;
+    expect(newRec.finished).toBeFalsy();
+    expect(newRec.players.map((p) => [p.seat, p.userId, p.isBot])).toEqual(oldRec.players.map((p) => [p.seat, p.userId, p.isBot]));
+  });
+
+  it('a new owner restarts and deals first; a player who left stays replaced by a bot', async () => {
+    const ctx = setup();
+    const { room, owner, others } = lobbyWith(ctx, 2);
+    const [second, third] = others as [ReturnType<typeof user>, ReturnType<typeof user>];
+    room.start(owner.id);
+    clientMove(room, owner.id); // deal
+    room.leave(third.id); // leaving is final (D6)
+    room.transferOwner(owner.id, second.id);
+    expect(code(() => room.restart(owner.id))).toBe('NOT_OWNER'); // no longer the owner
+    room.restart(second.id);
+    expect(room.match!.round.dealer).toBe(1); // the current owner's seat
+    expect(room.restartedBy).toBe('Player2');
+    const left = seatOcc(room, owner.id, 2);
+    expect(left).toMatchObject({ kind: 'human', userId: third.id, left: true, control: 'bot' });
+    expect(code(() => room.join(third))).toBe('LEFT_MATCH');
+    await room.flush();
+    expect(ctx.repo.matches.get(room.matchId!)!.leftAt[2]).toBeTruthy(); // recorded as gone in the new match too
+  });
+});

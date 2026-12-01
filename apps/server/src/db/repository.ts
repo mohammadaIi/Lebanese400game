@@ -45,7 +45,8 @@ export interface PlayerFinalStats {
 }
 
 export interface FinishedMatchRecord {
-  status: 'completed' | 'abandoned';
+  /** 'restarted' — the owner started the match over (D28): no winner, not counted. */
+  status: 'completed' | 'abandoned' | 'restarted';
   endedAt: Date;
   result: MatchResult | null;
   finalScores: number[];

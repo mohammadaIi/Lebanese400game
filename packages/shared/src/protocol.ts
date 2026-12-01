@@ -78,6 +78,8 @@ export const C2S = {
   'spectate:decide': z.object({ userId: UserIdSchema, approve: z.boolean() }).strict(),
   'spectate:leave': empty,
   'game:action': z.object({ seq: z.number().int().nonnegative(), action: ClientActionSchema }).strict(),
+  /** D28 — room owner only, during a match: start the match over with the same seats. */
+  'game:restart': empty,
   /** D26 — players only; at most one every 3 s. */
   'game:sticker': z.object({ stickerId: z.enum(STICKER_IDS) }).strict(),
   /** Returns the room the user is still seated in, if any (for reconnecting after an app restart). */
@@ -218,6 +220,10 @@ export interface TurnTimer {
 }
 
 export interface GameSnapshot {
+  /** The match this snapshot belongs to — a new id means the owner restarted the match (D28). */
+  matchId: string;
+  /** Display name of the owner who restarted this match, or null for a match started from the lobby. */
+  restartedBy: string | null;
   /** Redacted for the recipient: players see only their own hand; spectators see all. */
   view: MatchView;
   /** Events produced by the last change (for animations). Empty on a resync. */

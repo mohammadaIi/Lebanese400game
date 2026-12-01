@@ -101,6 +101,10 @@ export const en = {
     leaveFinal: "A bot will play your seat until the end, and you can't return to this match.",
     chooseOwner: 'Choose the new room owner',
     leaveLobby: 'Leave this room?',
+    restart: 'Restart match',
+    restartQuestion: 'Are you sure you want to restart the match? The current match will end and start over.',
+    confirm: 'Confirm',
+    restarted: '{{name}} restarted the match',
     status: { bot: 'Bot', disconnected: 'Offline', botPlaying: 'Bot playing', left: 'Left' },
   },
   legend: {

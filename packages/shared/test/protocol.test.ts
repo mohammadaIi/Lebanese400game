@@ -15,6 +15,9 @@ describe('protocol validation', () => {
     expect(parseC2S('game:action', { seq: -1, action: { type: 'deal' } }).ok).toBe(false);
     expect(parseC2S('game:action', { seq: 1, action: { type: 'play', cardId: 'HA' } }).ok).toBe(true);
     expect(parseC2S('game:action', { seq: 1, action: { type: 'cheat' } }).ok).toBe(false);
+    // D28 — restart carries nothing the server could trust: who asks comes from the login
+    expect(parseC2S('game:restart', {}).ok).toBe(true);
+    expect(parseC2S('game:restart', { userId: 'x' }).ok).toBe(false);
     expect(parseC2S('game:action', { seq: 1, action: { type: 'decideTie', decision: 'maybe' } }).ok).toBe(false);
   });
 
