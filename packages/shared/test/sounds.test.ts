@@ -43,3 +43,27 @@ describe('sound cues (D16, D17)', () => {
     expect((60 / MUSIC.bpm) * 4 * MUSIC.bars).toBeCloseTo(MUSIC.loopDuration, 9);
   });
 });
+
+describe('video stickers (D26)', () => {
+  it('five stickers, unique ids, files present, short clips', async () => {
+    const { STICKERS, STICKER_IDS, getSticker } = await import('../src');
+    expect(STICKERS).toHaveLength(5);
+    expect(new Set(STICKERS.map((s) => s.id)).size).toBe(5);
+    expect(STICKERS.map((s) => s.id)).toEqual([...STICKER_IDS]);
+    const root = path.resolve(import.meta.dirname, '../../../assets');
+    for (const s of STICKERS) {
+      for (const f of [s.video, s.audio, s.poster]) expect(existsSync(path.join(root, f)), f).toBe(true);
+      expect(s.durationMs).toBeLessThanOrEqual(4_100);
+      expect(Math.max(s.width, s.height)).toBeLessThanOrEqual(320);
+      expect(getSticker(s.id)).toBe(s);
+    }
+    expect(getSticker('nope')).toBeUndefined();
+  });
+
+  it('the protocol accepts only known sticker ids', async () => {
+    const { parseC2S } = await import('../src');
+    expect(parseC2S('game:sticker', { stickerId: 's3' }).ok).toBe(true);
+    expect(parseC2S('game:sticker', { stickerId: 's9' }).ok).toBe(false);
+    expect(parseC2S('game:sticker', { stickerId: 's1', seat: 2 }).ok).toBe(false);
+  });
+});

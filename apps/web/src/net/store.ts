@@ -1,4 +1,4 @@
-import type { GameSnapshot, RoomSnapshot } from '@l400/shared';
+import type { GameSnapshot, RoomSnapshot, StickerId } from '@l400/shared';
 import { create } from 'zustand';
 import type { Lang } from '../i18n';
 
@@ -37,6 +37,8 @@ interface AppState {
   closed: { code: string; reason: 'closed' | 'abandoned' | 'kicked' } | null;
   toasts: Toast[];
   settings: Settings;
+  /** D26 — stickers currently showing beside a seat. */
+  stickers: { key: number; seat: 0 | 1 | 2 | 3; stickerId: StickerId }[];
 }
 
 const SESSION_KEY = 'l400.session';
@@ -74,6 +76,7 @@ export const useApp = create<AppState>(() => ({
   closed: null,
   toasts: [],
   settings: defaultSettings('en'),
+  stickers: [],
 }));
 
 export function hydrate(lang: Lang): void {

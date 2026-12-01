@@ -87,6 +87,29 @@ describe('held fans (D22 — real hands)', () => {
     expect(heldFan('left', 0)).toHaveLength(0);
   });
 
+  it('side fans open toward their player (owner marks): left turned counter-clockwise, right clockwise, mirror images', () => {
+    for (const aspect of [0.46, 16 / 9]) {
+      const c = cameraFor(aspect);
+      const cam = new THREE.PerspectiveCamera(c.fov, aspect, 0.1, 100);
+      cam.position.set(...c.position);
+      cam.lookAt(new THREE.Vector3(...c.target));
+      cam.updateMatrixWorld();
+      // where a card points on screen: 0° = straight up, positive = clockwise
+      const screenAngle = (x: Xform) => {
+        const b = local(x, 0, -0.5).project(cam);
+        const t = local(x, 0, 0.5).project(cam);
+        return (Math.atan2((t.x - b.x) * aspect, t.y - b.y) * 180) / Math.PI;
+      };
+      const left = heldFan('left', 13).map(screenAngle);
+      const right = heldFan('right', 13).map(screenAngle);
+      expect(left[6]!).toBeLessThan(-60); // the middle card leans toward the left-hand player…
+      expect(left[6]!).toBeGreaterThan(-120); // …without hanging down
+      right.forEach((a, i) => expect(a).toBeCloseTo(-left[i]!, 4));
+      // the top card of the stack is the most upright one, so its back reads the right way up
+      expect(Math.abs(left[12]!)).toBeLessThan(Math.abs(left[0]!));
+    }
+  });
+
   it('backs face the camera (side fans are turned toward it, not edge-on)', () => {
     for (const aspect of [0.46, 16 / 9]) {
       const cam = new THREE.Vector3(...cameraFor(aspect).position);

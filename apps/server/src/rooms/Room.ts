@@ -15,6 +15,7 @@
  *      timeout while connected (AFK) → bot plays that one move only
  *  D15 tie decision: 60 s, then a decisive round starts automatically
  *  D23 spectators watch 30 s behind: they only ever get frames released after the delay
+ *  D26 video stickers: players only, one per 3 s; spectators get them with their delay; bots sometimes react
  */
 import {
   type Action,
@@ -38,6 +39,7 @@ import {
   viewFor,
   type Viewer,
 } from '@l400/engine';
+import { getSticker, STICKER_COOLDOWN_MS, STICKERS, type StickerId, type StickerMood } from '@l400/shared';
 import type {
   ClientAction,
   GameSnapshot,
@@ -80,7 +82,21 @@ export type RoomChange =
   | { type: 'left'; userId: string }
   | { type: 'spectateResult'; userId: string; approved: boolean }
   /** A delayed frame for spectators (D23) — send to approved spectators only. */
-  | { type: 'spectatorGame'; snapshot: GameSnapshot };
+  | { type: 'spectatorGame'; snapshot: GameSnapshot }
+  /** D26 — a sticker for the players (live). */
+  | { type: 'sticker'; seat: Seat; stickerId: StickerId }
+  /** D26 — the same sticker for spectators, after the spectator delay. */
+  | { type: 'spectatorSticker'; seat: Seat; stickerId: StickerId };
+
+/** D26 — how often bots react with a sticker. */
+export const BOT_STICKERS = {
+  aceTrick: 0.6,
+  madeBid: 0.25,
+  opponentBroken: 0.2,
+  roomCapMs: 20_000,
+  reactMinMs: 800,
+  reactMaxMs: 1_500,
+} as const;
 
 /** What spectators see, captured live and released after the delay. */
 interface SpectatorFrame {
@@ -143,6 +159,9 @@ export class Room {
   private spectatorFrame: SpectatorFrame | null = null;
   /** Release timers — separate from turn timers so finishing a match does not cancel them. */
   private readonly spectatorTimers = new Set<TimerHandle>();
+  /** D26 sticker state. */
+  private readonly lastStickerAt = new Map<Seat, number>();
+  private lastBotStickerAt = Number.NEGATIVE_INFINITY;
 
   constructor(
     code: string,
@@ -313,6 +332,72 @@ export class Room {
   private clearSpectatorFeed(): void {
     for (const h of this.spectatorTimers) this.deps.clock.clearTimeout(h);
     this.spectatorTimers.clear();
+  }
+
+  /** Run `fn` later on a timer that survives the end of the match but stops when the room closes. */
+  private later(ms: number, fn: () => void): void {
+    const handle = this.deps.clock.setTimeout(() => {
+      this.spectatorTimers.delete(handle);
+      fn();
+    }, ms);
+    this.spectatorTimers.add(handle);
+  }
+
+  // -------------------------------------------------------------------------
+  // Video stickers (D26)
+  // -------------------------------------------------------------------------
+
+  sendSticker(userId: string, stickerId: StickerId): void {
+    if (!this.isActive()) throw new RoomError('ROOM_CLOSED', 'This room is closed');
+    const seat = this.activeSeatOf(userId);
+    if (seat === null) throw new RoomError('NOT_A_PLAYER', 'Only players can send stickers');
+    if (!getSticker(stickerId)) throw new RoomError('BAD_REQUEST', 'Unknown sticker');
+    const now = this.deps.clock.now();
+    if (now - (this.lastStickerAt.get(seat) ?? Number.NEGATIVE_INFINITY) < STICKER_COOLDOWN_MS) {
+      throw new RoomError('RATE_LIMITED', 'Wait a moment before sending another sticker');
+    }
+    this.lastStickerAt.set(seat, now);
+    this.touch();
+    this.deliverSticker(seat, stickerId);
+  }
+
+  private deliverSticker(seat: Seat, stickerId: StickerId): void {
+    this.emit({ type: 'sticker', seat, stickerId });
+    this.later(this.deps.timing.spectatorDelayMs, () => this.emit({ type: 'spectatorSticker', seat, stickerId }));
+  }
+
+  /** Bots sometimes react to what just happened (bot seats only, never a human's seat played by a bot). */
+  private maybeBotReact(events: GameEvent[]): void {
+    const isBot = (s: Seat) => (this.seats[s] as Occupant).kind === 'bot';
+    const chance = (p: number) => this.deps.jitter() < p;
+    let pick: { seat: Seat; mood: StickerMood } | null = null;
+    for (const e of events) {
+      if (pick) break;
+      if (e.type === 'trickCompleted' && isBot(e.winner)) {
+        const playedAce = e.trick.plays.some((p) => p.seat === e.winner && p.cardId === 'HA');
+        if (playedAce && chance(BOT_STICKERS.aceTrick)) pick = { seat: e.winner, mood: 'celebrate' };
+      }
+      if (e.type === 'roundScored') {
+        for (const s of SEATS) {
+          // only a bot that made its own bid reacts: it celebrates, or teases a broken opponent
+          if (pick || !isBot(s) || e.result.broken[s]) continue;
+          const opponentBroken = SEATS.some((o) => teamOf(o) !== teamOf(s) && e.result.broken[o]);
+          if (chance(BOT_STICKERS.madeBid)) pick = { seat: s, mood: 'celebrate' };
+          else if (opponentBroken && chance(BOT_STICKERS.opponentBroken)) pick = { seat: s, mood: 'tease' };
+        }
+      }
+    }
+    if (!pick) return;
+    const now = this.deps.clock.now();
+    if (now - this.lastBotStickerAt < BOT_STICKERS.roomCapMs) return;
+    this.lastBotStickerAt = now;
+    const choices = STICKERS.filter((st) => st.mood === pick.mood || st.mood === 'any');
+    const sticker = choices[Math.floor(this.deps.jitter() * choices.length)] ?? STICKERS[0]!;
+    const { seat } = pick;
+    const delay = BOT_STICKERS.reactMinMs + this.deps.jitter() * (BOT_STICKERS.reactMaxMs - BOT_STICKERS.reactMinMs);
+    this.later(delay, () => {
+      if ((this.seats[seat] as Occupant).kind === 'bot' && (this.isActive() || this.status === 'finished')) this.deliverSticker(seat, sticker.id);
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -608,6 +693,7 @@ export class Room {
     this.match = res.state;
     this.touch();
     this.persistEvents(res.events);
+    this.maybeBotReact(res.events);
     if (this.match.phase === 'matchEnd') {
       this.clearTurn();
       this.emit({ type: 'game', events: res.events });

@@ -83,6 +83,8 @@ function shutdown(): void {
 interface Watch {
   errors: string[];
   aceEvents: number;
+  /** D26 — sticker messages received over the socket. */
+  stickers: number;
 }
 
 async function newPage(
@@ -92,7 +94,7 @@ async function newPage(
   const [w, h] = opts.size ?? [1280, 760];
   const ctx = await browser.newContext(opts.mobile ? { ...devices['iPhone 13'] } : { viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
-  const watch: Watch = { errors: [], aceEvents: 0 };
+  const watch: Watch = { errors: [], aceEvents: 0, stickers: 0 };
   page.on('pageerror', (e: Error) => watch.errors.push(e.message));
   page.on('console', (m: { type: () => string; text: () => string }) => {
     if (m.type() === 'error') watch.errors.push(m.text());
@@ -101,6 +103,7 @@ async function newPage(
     ws.on('framereceived', (f: { payload: unknown }) => {
       const s = String(f.payload);
       if (s.startsWith('42["game:state"')) watch.aceEvents += (s.match(/"type":"cardPlayed","seat":\d,"cardId":"HA"/g) ?? []).length;
+      if (s.startsWith('42["room:sticker"')) watch.stickers += 1;
     }),
   );
   await page.addInitScript(
@@ -187,7 +190,13 @@ async function aceCues(page: Page): Promise<number> {
   return page.evaluate(() => (window.__l400Audio?.log ?? []).filter((l) => l.cue === 'aceOfHearts').length);
 }
 
+async function stickerCues(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window.__l400Audio?.log ?? []).map((l) => l.cue).filter((c) => c.startsWith('sticker:')));
+}
+
 async function check(name: string, fn: () => Promise<string>): Promise<void> {
+  // E2E_ONLY=<text> runs just the checks whose name contains it (handy while developing one)
+  if (process.env.E2E_ONLY && !name.includes(process.env.E2E_ONLY)) return;
   const t0 = Date.now();
   try {
     const detail = await fn();
@@ -316,6 +325,61 @@ async function main(): Promise<void> {
       await a.context().close();
       await b.context().close();
       return `${tricks} tricks played by two browsers in room ${code}`;
+    });
+
+    await check('stickers (D26): both players see and hear each sticker once; the spectator gets them after the delay', async () => {
+      const { page: a, watch: aw } = await newPage(browser, { size: [800, 500] });
+      await login(a, 'Host');
+      const code = await createRoom(a);
+      const { page: b, watch: bw } = await newPage(browser, { mobile: true, lang: 'ar' });
+      await login(b, 'Friend', `/join/${code}`);
+      await b.getByTestId('lobby').waitFor({ timeout: 20_000 });
+      await b.getByTestId('ready').click();
+      await a.getByTestId('fill-bots').click();
+      await sleep(300);
+      await a.getByTestId('start').click();
+      await Promise.all([a, b].map((p) => p.getByTestId('sticker-button').waitFor({ timeout: 30_000 })));
+
+      const { page: fan, watch: fw } = await newPage(browser, { size: [640, 400] });
+      await login(fan, 'Fan', `/watch/${code}`);
+      await fan.getByTestId('waiting-approval').waitFor({ timeout: 20_000 });
+      await a.locator('[data-testid^=approve-]').first().click({ timeout: 20_000 });
+      await fan.getByTestId('spectating').waitFor({ timeout: 20_000 });
+      if (await fan.getByTestId('sticker-button').count()) throw new Error('spectators must not have the sticker button');
+
+      // a sticker only shows for ~3 s and SwiftShader pages are slow, so start watching for it the moment it is sent
+      const seen = (p: Page, id: string): Promise<number> => {
+        const at = p.locator(`[data-sticker=${id}]`).waitFor({ state: 'attached', timeout: 20_000 }).then(() => Date.now());
+        at.catch(() => {}); // awaited below
+        return at;
+      };
+      // the host sends from the tray, the friend (iPhone, Arabic) answers
+      await a.getByTestId('sticker-button').click();
+      await a.getByTestId('send-s4').click();
+      const sentS4 = Date.now();
+      const s4 = [seen(a, 's4'), seen(b, 's4'), seen(fan, 's4')] as const;
+      if (!(await a.getByTestId('sticker-button').isDisabled())) throw new Error('the sticker button should wait out the 3 s cooldown');
+      await b.getByTestId('sticker-button').click();
+      await b.getByTestId('send-s1').click();
+      const sentS1 = Date.now();
+      const s1 = [seen(a, 's1'), seen(b, 's1'), seen(fan, 's1')] as const;
+      const [, , fanS4] = await Promise.all(s4);
+      const [, , fanS1] = await Promise.all(s1);
+      const fanAfter = Math.min(fanS4 - sentS4, fanS1 - sentS1);
+      if (fanAfter < 2000) throw new Error(`the spectator got a sticker after ${fanAfter} ms — expected the 3 s delay`);
+      await sleep(1000);
+
+      const lines: string[] = [];
+      for (const [who, p, w] of [['host', a, aw], ['friend', b, bw], ['spectator', fan, fw]] as const) {
+        const cues = await stickerCues(p);
+        for (const id of ['s4', 's1']) if (!cues.includes(`sticker:${id}`)) throw new Error(`${who} never heard ${id}`);
+        if (cues.length !== w.stickers) throw new Error(`${who}: ${w.stickers} stickers received but ${cues.length} sticker sounds`);
+        lines.push(`${who} ${cues.length}/${w.stickers}`);
+      }
+      const errs = [...aw.errors, ...bw.errors, ...fw.errors].filter((e) => !/GPU stall|THREE\.Clock|WebGL/.test(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      for (const p of [a, b, fan]) await p.context().close();
+      return `bubbles on both players' screens; spectator got them ${(fanAfter / 1000).toFixed(1)} s later; sounds/stickers: ${lines.join(', ')}`;
     });
   } finally {
     await browser.close();

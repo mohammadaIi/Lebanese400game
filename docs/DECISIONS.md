@@ -45,18 +45,18 @@ The owner has final authority. Nothing here changes without explicit approval.
 | D19 | Card faces | **Pure UNO style** (no traditional suit marks). Card names (e.g. "قص كبة") appear on long-press / hover, plus a small legend |
 | D20 | Card back | Black with a red oval and a yellow **"400"** logo (original design) |
 | D21 | Arabic game terms | Trick = **فتّة** (plural الفتّات), trump = **طرنيب**, bid = **طلب** |
-| D22 | Opponents' hidden hands | Shown as a **real held fan**: every card pivots from one point at the bottom (like a hand), backs toward the table; side fans turned toward the camera |
+| D22 | Opponents' hidden hands | Shown as a **real held fan**: every card pivots from one point at the bottom (like a hand), backs toward the table; side fans turned toward the camera. **2026-12-01 (owner's marks):** side fans turned 50° toward their player — left fan counter-clockwise, right fan clockwise, mirror images of each other |
 | D23 | Spectator delay | Spectators watch **30 s behind** the live game (all hands, bids, plays, sounds). Enforced on the server: spectators never receive live data. Owner chose 30 s knowing it is partial protection (cards seen may still be unplayed) |
+| D24 | Block / report players | **Not needed** |
+| D25 | Expiry of friend requests and room invitations | **They don't expire** |
+| D26 | Video stickers | The owner's 5 clips are stickers that **pop up beside the sender with sound** for the whole table. **Players only** can send (one every 3 s); spectators see and hear them with their 30 s delay. **Bots sometimes react** (about 60% after winning a trick with the Ace of Hearts, 25% after making their bid, 20% when an opponent is broken; at most one bot sticker per room every 20 s) |
+| D27 | Avatars | Each player can **upload a photo or pick a preset character** (Phase 5) |
 
 ## Pending questions (ask before the relevant phase)
 
-| # | Question | Needed for |
-|---|---|---|
-| P4 | Can players block / report other players? | Phase 5 |
-| P5 | Do friend requests and room invitations expire? | Phase 5 |
-| P6 | Avatar customization (upload photo, preset avatars, both)? | Phase 5 |
+None open right now.
 
-P1–P3 were answered on 2026-11-30 (→ D12–D15); P7 (sound style) → D16–D17. P8 closed by the owner: the Ace of Hearts clip comes from the film *"مرحبا دولة"* and may be used.
+P1–P3 were answered on 2026-11-30 (→ D12–D15); P7 (sound style) → D16–D17. P8 closed by the owner: the Ace of Hearts clip comes from the film *"مرحبا دولة"* and may be used. P4–P6 answered on 2026-12-01 (→ D24, D25, D27).
 
 ## Approved operational defaults (Phase 3 plan, 2026-11-30)
 

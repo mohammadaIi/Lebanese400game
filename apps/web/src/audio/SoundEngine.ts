@@ -5,11 +5,11 @@
  * - Browsers only allow audio after a user gesture: `unlock()` is called on the first tap.
  * - `window.__l400Audio.log` records every cue the game asked for (used by end-to-end tests).
  */
-import { MUSIC, SOUND_FILES, type SoundCue } from '@l400/shared';
+import { MUSIC, SOUND_FILES, type SoundCue, STICKERS, type StickerId } from '@l400/shared';
 
 declare global {
   interface Window {
-    __l400Audio?: { log: { cue: SoundCue; at: number }[] };
+    __l400Audio?: { log: { cue: string; at: number }[] };
   }
 }
 
@@ -25,7 +25,7 @@ class SoundEngine {
   musicOn = true;
   private soundVolume = 0.8;
   private musicVolume = 0.35;
-  readonly log: { cue: SoundCue; at: number }[] = [];
+  readonly log: { cue: string; at: number }[] = [];
 
   constructor() {
     if (typeof window !== 'undefined') window.__l400Audio = { log: this.log };
@@ -49,7 +49,7 @@ class SoundEngine {
   private load(): Promise<void> {
     if (this.loading || !this.ctx) return this.loading ?? Promise.resolve();
     const ctx = this.ctx;
-    const files = [...new Set([...Object.values(SOUND_FILES), MUSIC.file])];
+    const files = [...new Set([...Object.values(SOUND_FILES), MUSIC.file, ...STICKERS.map((st) => st.audio)])];
     this.loading = Promise.all(
       files.map(async (f) => {
         try {
@@ -87,6 +87,19 @@ class SoundEngine {
     this.log.push({ cue, at: performance.now() });
     if (!this.soundOn || !this.ctx || !this.sfx) return;
     const buf = this.buffers.get(SOUND_FILES[cue]);
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(this.sfx);
+    src.start();
+  }
+
+  /** D26 — a sticker's sound (its video plays muted beside the sender). */
+  playSticker(id: StickerId): void {
+    this.log.push({ cue: `sticker:${id}`, at: performance.now() });
+    const st = STICKERS.find((x) => x.id === id);
+    if (!st || !this.soundOn || !this.ctx || !this.sfx) return;
+    const buf = this.buffers.get(st.audio);
     if (!buf) return;
     const src = this.ctx.createBufferSource();
     src.buffer = buf;

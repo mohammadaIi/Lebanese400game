@@ -18,11 +18,13 @@ Set `VITE_SERVER_URL` at build time when the server is not on the same host at p
 | `net/` | Socket.IO client (typed requests, auto-rejoin after reconnect), zustand store, saved settings |
 | `game/driver.ts` | Turns server snapshots into ordered animation steps (card flies → lands → trick sweeps). Fires each sound when its animation lands — the Ace of Hearts sound (D16) plays on landing for everyone. Unit-tested with virtual time |
 | `table/` | 3D scene: Beirut café terrace (D18), code-drawn card atlas (D19/D20), camera-anchored hand, instanced card backs |
-| `hud/` | Seat badges with countdown rings, bidding panel, scoreboards, tie decision, match end, spectator requests |
+| `hud/` | Seat badges with countdown rings, bidding panel, scoreboards, tie decision, match end, spectator requests, video stickers (D26: 😊 tray, bubble beside the sender) |
 | `screens/` | Welcome (guest) · Home · invite links `/join/CODE` and `/watch/CODE` · Lobby · Game |
 | `audio/` | Web Audio engine: effects + sample-accurate music loop; unlocks on first tap |
 
-Assets (sounds, music) come from the repo-level `assets/` folder (shared with the mobile apps later).
+Assets (sounds, music, stickers) come from the repo-level `assets/` folder (shared with the mobile apps later).
+Sticker videos play muted; their sound goes through the game's audio engine, which phones have already
+unlocked, so it is heard everywhere.
 
 ## Playing a card
 

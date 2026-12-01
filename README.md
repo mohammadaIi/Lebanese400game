@@ -10,6 +10,10 @@ multiplayer, bots, spectators, friends and private rooms.
 |---|---|---|
 | ![Desktop table](docs/screenshots/table-desktop.jpg) | ![Phone, Arabic](docs/screenshots/table-phone-ar.jpg) | ![Spectator view](docs/screenshots/spectator.jpg) |
 
+Video stickers with sound (D26) pop up beside the player who sent them:
+
+![Stickers from all four players](docs/screenshots/stickers.jpg)
+
 ## Repository layout
 
 ```
@@ -18,8 +22,10 @@ packages/engine   Pure TypeScript rules engine (no I/O): deck, dealing, bidding,
 packages/shared   Client/server protocol: zod schemas for every socket message + payload types
 apps/server       Real-time game server (Fastify + Socket.IO + Postgres) — see apps/server/README.md
 apps/web          Web client: 3D café-terrace table, lobby, invites, Arabic/English — see apps/web/README.md
-assets/           Shared sounds & music (Ace of Hearts clip + original generated audio) — see assets/CREDITS.md
+assets/           Shared sounds, music and video stickers (Ace of Hearts clip, original generated audio,
+                  owner-supplied sticker clips) — see assets/CREDITS.md
 tools/audio/      Scripts that cut the Ace clip and synthesize the original sounds (`pnpm audio`)
+tools/stickers/   Script that turns the owner's clips into sticker video + sound + thumbnail
 apps/mobile       Coming in Phase 6
 docs/             decision register
 ```
@@ -52,4 +58,5 @@ pnpm dev:server                    # game server on :8080
 pnpm dev:web                       # web app on :5173 (open it, enter a name, create a room, fill bots)
 pnpm --filter @l400/server smoke   # full match over real sockets
 pnpm e2e                           # full match through the real UI in headless Chromium
+E2E_ONLY=stickers pnpm e2e         # just the checks whose name contains "stickers"
 ```

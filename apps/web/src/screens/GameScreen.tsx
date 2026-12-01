@@ -7,6 +7,7 @@ import { SettingsButton } from '../App';
 import { sound } from '../audio/SoundEngine';
 import type { GameDriver } from '../game/driver';
 import { BiddingPanel, MatchEnd, RoundOverlay, ScoreboardModal, SeatBadge, SpectatorRequests, secondsLeft, seatName, TieDecision, useClockOffset, useNow } from '../hud/hud';
+import { StickerLayer, StickerTray } from '../hud/stickers';
 import { errorText, LegendModal, Modal } from '../hud/ui';
 import { client, RequestError } from '../net/client';
 import { toast, useApp } from '../net/store';
@@ -178,6 +179,9 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
           </div>
         </div>
       )}
+
+      <StickerLayer perspective={display.perspective} />
+      {!spectator && mySeat !== null && <StickerTray onSend={(id) => act('game:sticker', { stickerId: id })} />}
 
       {canBid && <BiddingPanel display={display} onBid={(n) => void send({ type: 'bid', amount: n })} />}
       {display.roundOverlay && <RoundOverlay room={room} round={display.roundOverlay} />}

@@ -13,6 +13,7 @@
  */
 import { z } from 'zod';
 import type { ExpectedActor, MatchView, Seat, ViewEvent } from '@l400/engine';
+import { STICKER_IDS, type StickerId } from './stickers';
 
 // ---------------------------------------------------------------------------
 // Primitives
@@ -77,6 +78,8 @@ export const C2S = {
   'spectate:decide': z.object({ userId: UserIdSchema, approve: z.boolean() }).strict(),
   'spectate:leave': empty,
   'game:action': z.object({ seq: z.number().int().nonnegative(), action: ClientActionSchema }).strict(),
+  /** D26 — players only; at most one every 3 s. */
+  'game:sticker': z.object({ stickerId: z.enum(STICKER_IDS) }).strict(),
   /** Returns the room the user is still seated in, if any (for reconnecting after an app restart). */
   'me:activeRoom': empty,
 } as const;
@@ -228,6 +231,8 @@ export interface S2CEvents {
   'game:state': (snapshot: GameSnapshot) => void;
   'room:closed': (info: { code: string; reason: 'closed' | 'abandoned' | 'kicked' }) => void;
   'spectate:result': (info: { code: string; approved: boolean }) => void;
+  /** D26 — a player sent a sticker (spectators receive it with their delay). */
+  'room:sticker': (info: { seat: Seat; stickerId: StickerId }) => void;
 }
 
 // ---------------------------------------------------------------------------

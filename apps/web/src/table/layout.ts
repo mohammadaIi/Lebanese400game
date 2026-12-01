@@ -86,7 +86,8 @@ export function myHand(ids: readonly CardId[], aspect: number, selected: CardId 
  * D22 — a real held fan. Every card pivots from one point at the bottom (where
  * the player's hand holds them); the tops open into an arc like a peacock tail.
  * The fan stands up leaning back toward its holder, backs facing the table
- * centre; side fans are turned toward the camera so the arc reads.
+ * centre; side fans are turned toward the camera so the arc reads, and rolled
+ * in their own plane toward their holder (owner's marks, 2026-12-01).
  */
 export const FAN = {
   scale: 0.9,
@@ -94,6 +95,8 @@ export const FAN = {
   turn: (40 * Math.PI) / 180,
   perCard: (8 * Math.PI) / 180,
   maxSpread: (90 * Math.PI) / 180,
+  /** On screen the left fan turns counter-clockwise and the right fan clockwise, so each opens toward its player. */
+  sideRoll: (50 * Math.PI) / 180,
   // each card sits just in front of the previous one (card thickness 0.012 × scale 0.9 ≈ 0.0108)
   depth: 0.0125,
 } as const;
@@ -124,6 +127,12 @@ function fanFrame(pos: ScreenPosition) {
   const v = up.clone().addScaledVector(n, -up.dot(n)).normalize();
   const f = n.clone().negate();
   const x = new THREE.Vector3().crossVectors(v, f).normalize();
+  // n points at the viewer, so a positive turn about it reads counter-clockwise on screen
+  const roll = pos === 'left' ? FAN.sideRoll : pos === 'right' ? -FAN.sideRoll : 0;
+  if (roll) {
+    v.applyAxisAngle(n, roll);
+    x.applyAxisAngle(n, roll);
+  }
   return { n, v, x, f };
 }
 
@@ -148,9 +157,11 @@ export function heldFan(pos: ScreenPosition, count: number): Xform[] {
   const pivot = new THREE.Vector3(...fanPivot(pos));
   const radius = 0.5 * CARD_H * FAN.scale + 0.02;
   const step = count > 1 ? fanSpread(count) / (count - 1) : 0;
+  // the right fan opens the other way, so both side fans are mirror images with the top card upright-ish
+  const dir = pos === 'right' ? -1 : 1;
   const out: Xform[] = [];
   for (let i = 0; i < count; i++) {
-    const theta = (i - (count - 1) / 2) * step;
+    const theta = (i - (count - 1) / 2) * step * dir;
     const xi = x.clone().multiplyScalar(Math.cos(theta)).addScaledVector(v, Math.sin(theta));
     const vi = x.clone().multiplyScalar(-Math.sin(theta)).addScaledVector(v, Math.cos(theta));
     const c = pivot.clone().addScaledVector(vi, radius).addScaledVector(n, i * FAN.depth);

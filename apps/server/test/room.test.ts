@@ -498,3 +498,110 @@ describe('spectator delay (D23 — 30 s behind)', () => {
     expect(live.at(-1)!.seq).toBe(room.match!.seq);
   });
 });
+
+describe('video stickers (D26)', () => {
+  type Stk = { type: string; seat?: number; stickerId?: string; at: number };
+  function withLog(ctx: ReturnType<typeof setup>) {
+    const log: Stk[] = [];
+    ctx.deps.onChange = (_r, c) => {
+      if (c.type === 'sticker' || c.type === 'spectatorSticker') log.push({ type: c.type, seat: c.seat, stickerId: c.stickerId, at: ctx.clock.now() });
+    };
+    return log;
+  }
+
+  it('players can send (one every 3 s each); spectators and outsiders cannot', () => {
+    const ctx = setup();
+    const { room, owner } = lobbyWith(ctx, 1);
+    const log = withLog(ctx);
+    room.sendSticker(owner.id, 's1'); // works in the lobby too
+    room.start(owner.id);
+    expect(code(() => room.sendSticker(owner.id, 's2'))).toBe('RATE_LIMITED');
+    room.sendSticker(user(2).id, 's2'); // separate cooldown per player
+    ctx.clock.advance(3_000);
+    room.sendSticker(owner.id, 's3');
+    const fan = user(80);
+    room.requestSpectate(fan);
+    room.decideSpectator(owner.id, fan.id, true);
+    expect(code(() => room.sendSticker(fan.id, 's1'))).toBe('NOT_A_PLAYER');
+    expect(code(() => room.sendSticker(user(99).id, 's1'))).toBe('NOT_A_PLAYER');
+    expect(code(() => room.sendSticker(owner.id, 'zz' as never))).not.toBe('NO_ERROR');
+    const live = log.filter((l) => l.type === 'sticker');
+    expect(live.map((l) => [l.seat, l.stickerId])).toEqual([
+      [0, 's1'],
+      [1, 's2'],
+      [0, 's3'],
+    ]);
+  });
+
+  it('players get a sticker at once; spectators exactly 30 s later', () => {
+    const ctx = setup();
+    const { room, owner } = lobbyWith(ctx, 1);
+    room.start(owner.id);
+    const log = withLog(ctx);
+    const t0 = ctx.clock.now();
+    room.sendSticker(owner.id, 's4');
+    expect(log).toEqual([{ type: 'sticker', seat: 0, stickerId: 's4', at: t0 }]);
+    ctx.clock.advance(29_999);
+    expect(log.filter((l) => l.type === 'spectatorSticker')).toHaveLength(0);
+    ctx.clock.advance(1);
+    expect(log.filter((l) => l.type === 'spectatorSticker')).toEqual([{ type: 'spectatorSticker', seat: 0, stickerId: 's4', at: t0 + 30_000 }]);
+  });
+
+  it('bots sometimes react — after winning a trick with the Ace of Hearts, at most once per 20 s per room', () => {
+    const ctx = setup();
+    const { room, owner } = lobbyWith(ctx, 0); // seats 1–3 are bots
+    room.start(owner.id);
+    const log = withLog(ctx);
+    const react = (events: unknown[]) => (room as unknown as { maybeBotReact(e: unknown[]): void }).maybeBotReact(events);
+    const aceTrick = (winner: number) => ({
+      type: 'trickCompleted',
+      trickNumber: 1,
+      winner,
+      trick: { leader: 0, winner, plays: [{ seat: 0, cardId: 'S2' }, { seat: 1, cardId: 'S5' }, { seat: 2, cardId: 'HA' }, { seat: 3, cardId: 'S9' }] },
+    });
+
+    ctx.deps.jitter = () => 0.99; // dice say no
+    react([aceTrick(2)]);
+    ctx.clock.advance(2_000);
+    expect(log).toHaveLength(0);
+
+    ctx.deps.jitter = () => 0; // dice say yes
+    react([aceTrick(0)]); // seat 0 is a human: never reacts for them
+    ctx.clock.advance(2_000);
+    expect(log).toHaveLength(0);
+
+    react([aceTrick(2)]);
+    ctx.clock.advance(799);
+    expect(log).toHaveLength(0); // bots "think" ~0.8–1.5 s before reacting
+    ctx.clock.advance(1);
+    expect(log.filter((l) => l.type === 'sticker')).toEqual([expect.objectContaining({ seat: 2 })]);
+
+    react([aceTrick(2)]); // within 20 s: room cap
+    ctx.clock.advance(5_000);
+    expect(log.filter((l) => l.type === 'sticker')).toHaveLength(1);
+    ctx.clock.advance(15_000);
+    react([aceTrick(2)]);
+    ctx.clock.advance(2_000);
+    expect(log.filter((l) => l.type === 'sticker')).toHaveLength(2);
+  });
+
+  it('after a round: a bot that made its bid celebrates or teases a broken opponent; broken bots stay quiet', async () => {
+    const ctx = setup();
+    const { room, owner } = lobbyWith(ctx, 0); // seats 1–3 are bots; seat 0 (human) and seat 1 are broken
+    room.start(owner.id);
+    const log = withLog(ctx);
+    const dice: number[] = [];
+    ctx.deps.jitter = () => dice.shift() ?? 0.99;
+    const result = { number: 1, decisive: false, dealer: 0, bids: [3, 4, 3, 3], tricksWon: [1, 2, 6, 4], roundScores: [-3, -4, 3, 3], broken: [true, true, false, false], teamRoundScores: [0, -1], scoresAfter: [-3, -4, 3, 3] };
+    const react = () => (room as unknown as { maybeBotReact(e: unknown[]): void }).maybeBotReact([{ type: 'roundScored', result }]);
+    // seat 2 made its bid: no celebration (0.5 ≥ 0.25), then tease (0.1 < 0.2) — opponent seat 1 is broken; then sticker + delay dice
+    dice.push(0.5, 0.1, 0, 0);
+    react();
+    ctx.clock.advance(2_000);
+    const sent = log.filter((l) => l.type === 'sticker');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.seat).toBe(2); // never seat 1, which was broken itself
+    const { STICKERS } = await import('@l400/shared');
+    expect(['tease', 'any']).toContain(STICKERS.find((st) => st.id === sent[0]!.stickerId)!.mood);
+  });
+});

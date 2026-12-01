@@ -82,6 +82,16 @@ export class Realtime {
           for (const s of sockets) s.emit('game:state', change.snapshot);
         }
         return;
+      case 'sticker':
+      case 'spectatorSticker': {
+        // stickers: live to seated players, delayed to approved spectators (D23, D26) — nobody else
+        const wants = change.type === 'spectatorSticker' ? 'spectator' : 'player';
+        for (const [userId, sockets] of this.presence.users(code)) {
+          if (room.roleOf(userId).role !== wants) continue;
+          for (const s of sockets) s.emit('room:sticker', { seat: change.seat, stickerId: change.stickerId });
+        }
+        return;
+      }
       case 'closed':
         for (const s of this.presence.dropRoom(code)) {
           s.emit('room:closed', { code, reason: change.reason });
@@ -205,6 +215,7 @@ export class Realtime {
     });
 
     on('game:action', ({ seq, action }) => current().act(user.id, seq, action));
+    on('game:sticker', ({ stickerId }) => current().sendSticker(user.id, stickerId));
 
     on('me:activeRoom', () => {
       const room = this.manager.activeRoomOf(user.id);

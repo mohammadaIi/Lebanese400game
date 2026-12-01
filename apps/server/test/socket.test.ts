@@ -195,6 +195,43 @@ describe('spectators over sockets (D7)', () => {
     expect(fan.room!.spectatorDelayMs).toBe(delay);
   });
 
+  it('stickers (D26): live to the other players, delayed to spectators, players only', async () => {
+    const delay = 500;
+    await boot({ ...FAST, spectatorDelayMs: delay, botDelayMinMs: 300, botDelayMaxMs: 400 });
+    const { owner, others, code } = await lobby(2);
+    const guest = others[0]!;
+    await owner.ok('room:start');
+    const fan = await client('StickerFan');
+    await fan.ok('spectate:request', { code });
+    await owner.waitFor(() => (owner.room?.pendingSpectators.length ?? 0) === 1, 5_000, 'request');
+    await owner.ok('spectate:decide', { userId: fan.user.id, approve: true });
+    await fan.waitFor(() => fan.room?.you.role === 'spectator', 5_000, 'approved');
+    const waiting = await client('StillWaiting'); // asked to watch, not approved yet
+    await waiting.ok('spectate:request', { code });
+    await owner.waitFor(() => (owner.room?.pendingSpectators.length ?? 0) === 1, 5_000, 'second request');
+
+    const got = (c: TestClient) => c.log.filter((l) => l.event === 'room:sticker').map((l) => l.payload as { seat: number; stickerId: string });
+    const t0 = Date.now();
+    await owner.ok('game:sticker', { stickerId: 's2' });
+    await guest.waitFor(() => got(guest).length === 1, 3_000, 'guest sticker');
+    const guestMs = Date.now() - t0;
+    expect(got(guest)[0]).toEqual({ seat: 0, stickerId: 's2' });
+    expect(got(owner)[0]).toEqual({ seat: 0, stickerId: 's2' }); // the sender sees it too
+    expect(got(fan)).toHaveLength(0); // not yet: spectators are delayed
+    await fan.waitFor(() => got(fan).length === 1, 5_000, 'spectator sticker');
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(delay - 50);
+    expect(guestMs).toBeLessThan(delay);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(got(waiting)).toHaveLength(0); // someone still waiting for approval gets no stickers
+
+    const again = await owner.emit('game:sticker', { stickerId: 's3' });
+    expect(!again.ok && again.error.code).toBe('RATE_LIMITED');
+    const fromFan = await fan.emit('game:sticker', { stickerId: 's1' });
+    expect(!fromFan.ok && fromFan.error.code).toBe('NOT_A_PLAYER');
+    const bogus = await guest.emit('game:sticker', { stickerId: 'evil' });
+    expect(!bogus.ok && bogus.error.code).toBe('BAD_REQUEST');
+  });
+
   it('denied spectators receive nothing', async () => {
     await boot({ ...FAST, botDelayMinMs: 200, botDelayMaxMs: 300 });
     const { owner, code } = await lobby(1);

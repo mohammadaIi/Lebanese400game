@@ -3,7 +3,7 @@
  * after reconnecting (D14: the player gets their seat back), and fan-out of
  * server snapshots to the store and the game driver.
  */
-import type { Ack, ApiError, ClientAction, GameSnapshot, GuestLoginResponse, RoomPreview, RoomSnapshot } from '@l400/shared';
+import { type Ack, type ApiError, type ClientAction, type GameSnapshot, getSticker, type GuestLoginResponse, type RoomPreview, type RoomSnapshot, type StickerId } from '@l400/shared';
 import { io, type Socket } from 'socket.io-client';
 import { type Session, setSession, useApp } from './store';
 
@@ -21,6 +21,7 @@ class GameClient {
   private socket: Socket | null = null;
   private gameListeners = new Set<GameListener>();
   private hadConnection = false;
+  private stickerKey = 0;
 
   // ---- HTTP ----------------------------------------------------------------
 
@@ -70,6 +71,14 @@ class GameClient {
     });
     socket.on('room:closed', (info: { code: string; reason: 'closed' | 'abandoned' | 'kicked' }) => {
       useApp.setState({ closed: info });
+    });
+    socket.on('room:sticker', (info: { seat: 0 | 1 | 2 | 3; stickerId: StickerId }) => {
+      const st = getSticker(info.stickerId);
+      if (!st) return;
+      const key = ++this.stickerKey;
+      // one sticker per seat at a time: a new one replaces the old
+      useApp.setState((s) => ({ stickers: [...s.stickers.filter((x) => x.seat !== info.seat), { key, seat: info.seat, stickerId: info.stickerId }] }));
+      setTimeout(() => useApp.setState((s) => ({ stickers: s.stickers.filter((x) => x.key !== key) })), st.durationMs + 700);
     });
     socket.on('spectate:result', (info: { code: string; approved: boolean }) => {
       useApp.setState({ spectate: { code: info.code, status: info.approved ? 'approved' : 'denied' } });
@@ -122,7 +131,7 @@ class GameClient {
   }
 
   resetRoom(): void {
-    useApp.setState({ room: null, game: null, spectate: null, closed: null });
+    useApp.setState({ room: null, game: null, spectate: null, closed: null, stickers: [] });
   }
 }
 

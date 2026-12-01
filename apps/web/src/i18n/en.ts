@@ -89,6 +89,7 @@ export const en = {
     backHome: 'Back to home',
     paused: 'Paused — no players connected',
     spectating: 'Spectating',
+    stickers: 'Stickers',
     delayed: '{{s}} s delay',
     spectatorWait: 'Spectators watch {{s}} seconds behind — the table will appear shortly',
     waitingApproval: 'Waiting for the room owner to let you watch…',

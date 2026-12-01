@@ -92,6 +92,7 @@ export const ar: Strings = {
     backHome: 'الرجوع إلى الرئيسية',
     paused: 'متوقفة — لا يوجد لاعبون متصلون',
     spectating: 'مشاهدة',
+    stickers: 'ملصقات',
     delayed: 'متأخر {{s}} ثانية',
     spectatorWait: 'المشاهدون يتابعون متأخرين {{s}} ثانية — ستظهر الطاولة بعد قليل',
     waitingApproval: 'بانتظار موافقة صاحب الغرفة على المشاهدة…',
