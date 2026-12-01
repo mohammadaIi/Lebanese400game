@@ -17,8 +17,9 @@ export interface Xform {
 }
 
 export const TABLE_RADIUS = 4.3;
-/** Card height in world units (see cards3d CARD.h). */
+/** Card size in world units (see cards3d CARD). */
 const CARD_H = 1.0;
+const CARD_W = 0.64;
 
 export function posOf(perspective: Seat, seat: Seat): ScreenPosition {
   return screenPosition(perspective, seat);
@@ -83,57 +84,54 @@ export function myHand(ids: readonly CardId[], aspect: number, selected: CardId 
 }
 
 /**
- * D22 — a real held fan. Every card pivots from one point at the bottom (where
- * the player's hand holds them); the tops open into an arc like a peacock tail.
- * The fan stands up leaning back toward its holder, backs facing the table
- * centre; side fans are turned toward the camera so the arc reads, and rolled
- * in their own plane toward their holder (owner's marks, 2026-12-01).
+ * D22 (revised 2026-12-01 — the owner's marks and the UNO reference): each
+ * opponent's hidden hand is a row of standing card backs at their edge of the
+ * table. The side players' rows run along the table from the far corner to the
+ * near one; the partner's runs across the far edge. Every card stands almost
+ * upright, faces the table centre and is turned a little toward the next card,
+ * so the row stacks like a real spread of cards — each card in front of the
+ * one before it, the last one showing its whole back — with a slight fan.
  */
-export const FAN = {
-  scale: 0.9,
-  lean: (28 * Math.PI) / 180,
-  turn: (40 * Math.PI) / 180,
-  perCard: (8 * Math.PI) / 180,
-  maxSpread: (90 * Math.PI) / 180,
-  /** On screen the left fan turns counter-clockwise and the right fan clockwise, so each opens toward its player. */
-  sideRoll: (50 * Math.PI) / 180,
-  // each card sits just in front of the previous one (card thickness 0.012 × scale 0.9 ≈ 0.0108)
-  depth: 0.0125,
+export const ROW = {
+  /** Card size relative to a card lying on the table. */
+  scale: 1.12,
+  /** Distance between neighbouring cards along the row (world units). */
+  spacing: { side: 0.27, top: 0.19 },
+  /** Lean back toward the holder (more on tall phones, whose camera looks down more steeply — see rowFit). */
+  lean: { phone: (30 * Math.PI) / 180, wide: (14 * Math.PI) / 180 },
+  /** Turn toward the next card: the cards stack without cutting into each other and show their backs. */
+  turn: { side: (38 * Math.PI) / 180, top: (16 * Math.PI) / 180 },
+  /** Fan: each card tilts a little more than the one before (per card). */
+  fan: (2.2 * Math.PI) / 180,
+  /** Every card stands on the cloth: its lowest corner this far above the table top. */
+  lift: 0.02,
 } as const;
 
-/** Where the opponent's hand holds the cards. */
-export function fanPivot(pos: ScreenPosition): Vec3 {
-  const pivots: Record<ScreenPosition, Vec3> = {
-    bottom: [0, 0.35, 3.4],
-    left: [-3.5, 0.35, 0.3],
-    top: [0, 0.35, -2.85],
-    right: [3.5, 0.35, 0.3],
-  };
-  return pivots[pos];
-}
+/** Row centre, direction from the first card to the last, and the way to the table centre. */
+const ROW_AT: Record<'left' | 'top' | 'bottom', { c: Vec3; d: Vec3; inward: Vec3 }> = {
+  left: { c: [-3.6, 0, 0], d: [0, 0, 1], inward: [1, 0, 0] },
+  top: { c: [0, 0, 0], d: [1, 0, 0], inward: [0, 0, 1] }, // centre set per screen shape (rowFit)
+  bottom: { c: [0, 0, 3.45], d: [-1, 0, 0], inward: [0, 0, -1] },
+};
 
-/** Orthonormal frame of a fan: n = where the backs face, v = card up (centre card), x = card right, f = card front (toward the holder). */
-function fanFrame(pos: ScreenPosition) {
-  const turn = FAN.turn;
-  const toward: Record<ScreenPosition, [number, number]> = {
-    bottom: [0, -1],
-    left: [Math.cos(turn), Math.sin(turn)],
-    top: [0, 1],
-    right: [-Math.cos(turn), Math.sin(turn)],
+/**
+ * Per screen shape, so rows stay clear of the seat badges and the 😊 button.
+ * Tall phones see less of the sides: side rows move in, closer to the viewer
+ * (below the side badges) and close up; the partner's row sits under their badge.
+ * Wide screens: side rows end above my badge; the partner's row sits left of their
+ * badge and below the score.
+ */
+function rowFit(aspect: number) {
+  const t = Math.min(1, Math.max(0, (aspect - 0.5) / (1.6 - 0.5))); // 0 = tall phone, 1 = wide desktop
+  const lerp = (a: number, b: number) => a + (b - a) * t;
+  return {
+    inset: lerp(0.75, 0),
+    along: lerp(1.3, -0.4),
+    spacing: lerp(0.82, 0.93),
+    scale: lerp(0.92, 1),
+    lean: lerp(ROW.lean.phone, ROW.lean.wide),
+    top: [lerp(0, -0.45), lerp(-3.25, -3.08)] as const,
   };
-  const [dx, dz] = toward[pos];
-  const up = new THREE.Vector3(0, 1, 0);
-  const n = new THREE.Vector3(dx * Math.cos(FAN.lean), Math.sin(FAN.lean), dz * Math.cos(FAN.lean)).normalize();
-  const v = up.clone().addScaledVector(n, -up.dot(n)).normalize();
-  const f = n.clone().negate();
-  const x = new THREE.Vector3().crossVectors(v, f).normalize();
-  // n points at the viewer, so a positive turn about it reads counter-clockwise on screen
-  const roll = pos === 'left' ? FAN.sideRoll : pos === 'right' ? -FAN.sideRoll : 0;
-  if (roll) {
-    v.applyAxisAngle(n, roll);
-    x.applyAxisAngle(n, roll);
-  }
-  return { n, v, x, f };
 }
 
 const tmpBasis = new THREE.Matrix4();
@@ -147,34 +145,55 @@ function eulerFromBasis(x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3): V
   return [tmpEuler.x, tmpEuler.y, tmpEuler.z];
 }
 
-/** Total opening angle of a fan of `count` cards. */
-export function fanSpread(count: number): number {
-  return count > 1 ? Math.min(FAN.maxSpread, FAN.perCard * (count - 1)) : 0;
+/** The same transform reflected left ↔ right (a proper rotation, so the card back is not mirrored). */
+function mirrorX(x: Xform): Xform {
+  return { ...x, p: [-x.p[0], x.p[1], x.p[2]], r: [x.r[0], -x.r[1], -x.r[2]] };
 }
 
-export function heldFan(pos: ScreenPosition, count: number): Xform[] {
-  const { n, v, x, f } = fanFrame(pos);
-  const pivot = new THREE.Vector3(...fanPivot(pos));
-  const radius = 0.5 * CARD_H * FAN.scale + 0.02;
-  const step = count > 1 ? fanSpread(count) / (count - 1) : 0;
-  // the right fan opens the other way, so both side fans are mirror images with the top card upright-ish
-  const dir = pos === 'right' ? -1 : 1;
+/** An opponent's hidden hand: one transform per card, first (furthest back) to last (in front). */
+export function opponentRow(pos: ScreenPosition, count: number, aspect: number): Xform[] {
+  if (pos === 'right') return opponentRow('left', count, aspect).map(mirrorX);
+  const side = pos === 'left';
+  const fit = rowFit(aspect);
+  const at = ROW_AT[pos];
+  const up = new THREE.Vector3(0, 1, 0);
+  const d = new THREE.Vector3(...at.d);
+  const inward = new THREE.Vector3(...at.inward);
+  const turn = side ? ROW.turn.side : ROW.turn.top;
+  const spacing = (side ? ROW.spacing.side : ROW.spacing.top) * fit.spacing;
+  const scale = ROW.scale * fit.scale;
+  // back normal: toward the table centre, turned toward the next card, leaning back toward the holder
+  const n0 = inward.clone().multiplyScalar(Math.cos(turn)).addScaledVector(d, Math.sin(turn));
+  const n = n0.clone().multiplyScalar(Math.cos(fit.lean)).addScaledVector(up, Math.sin(fit.lean));
+  const u = up.clone().multiplyScalar(Math.cos(fit.lean)).addScaledVector(n0, -Math.sin(fit.lean));
+  const f = n.clone().negate();
+  const x = new THREE.Vector3().crossVectors(u, f);
+  // the fan opens outward: tops of the first cards lean back along the row, the last ones forward
+  const spread = Math.sign(new THREE.Vector3().crossVectors(n0, up).dot(d)) || 1;
+  const centre = side
+    ? new THREE.Vector3(...at.c).addScaledVector(inward, fit.inset).addScaledVector(d, fit.along)
+    : pos === 'top'
+      ? new THREE.Vector3(fit.top[0], 0, fit.top[1])
+      : new THREE.Vector3(...at.c);
   const out: Xform[] = [];
   for (let i = 0; i < count; i++) {
-    const theta = (i - (count - 1) / 2) * step * dir;
-    const xi = x.clone().multiplyScalar(Math.cos(theta)).addScaledVector(v, Math.sin(theta));
-    const vi = x.clone().multiplyScalar(-Math.sin(theta)).addScaledVector(v, Math.cos(theta));
-    const c = pivot.clone().addScaledVector(vi, radius).addScaledVector(n, i * FAN.depth);
-    out.push({ p: [c.x, c.y, c.z], r: eulerFromBasis(xi, vi, f), s: FAN.scale });
+    const k = i - (count - 1) / 2;
+    const roll = k * ROW.fan * spread;
+    const ui = u.clone().applyAxisAngle(n, roll);
+    const xi = x.clone().applyAxisAngle(n, roll);
+    const p = centre.clone().addScaledVector(d, k * spacing);
+    // stand the card on the table: its lowest bottom corner just touches the cloth
+    const low = Math.min(...[-1, 1].map((sx) => (sx * xi.y * CARD_W - ui.y * CARD_H) * 0.5 * scale));
+    p.y = ROW.lift - low;
+    out.push({ p: [p.x, p.y, p.z], r: eulerFromBasis(xi, ui, f), s: scale });
   }
   return out;
 }
 
-/** Top of a fan — where a card leaves the hand when it is played. */
-export function fanTop(pos: ScreenPosition): Xform {
-  const { v, x, f } = fanFrame(pos);
-  const c = new THREE.Vector3(...fanPivot(pos)).addScaledVector(v, CARD_H * FAN.scale * 0.75);
-  return { p: [c.x, c.y, c.z], r: eulerFromBasis(x, v, f), s: FAN.scale };
+/** Where a played card leaves an opponent's hand: just above the middle of their row. */
+export function rowExit(pos: ScreenPosition, aspect: number): Xform {
+  const mid = opponentRow(pos, 1, aspect)[0] as Xform;
+  return { ...mid, p: [mid.p[0], mid.p[1] + 0.3, mid.p[2]] };
 }
 
 /** Known cards of another seat (spectators): face up, flat, readable from the bottom. */

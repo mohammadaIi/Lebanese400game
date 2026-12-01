@@ -45,7 +45,7 @@ The owner has final authority. Nothing here changes without explicit approval.
 | D19 | Card faces | **Pure UNO style** (no traditional suit marks). Card names (e.g. "قص كبة") appear on long-press / hover, plus a small legend |
 | D20 | Card back | Black with a red oval and a yellow **"400"** logo (original design) |
 | D21 | Arabic game terms | Trick = **فتّة** (plural الفتّات), trump = **طرنيب**, bid = **طلب** |
-| D22 | Opponents' hidden hands | Shown as a **real held fan**: every card pivots from one point at the bottom (like a hand), backs toward the table; side fans turned toward the camera. **2026-12-01 (owner's marks):** side fans turned 50° toward their player — left fan counter-clockwise, right fan clockwise, mirror images of each other |
+| D22 | Opponents' hidden hands | **Standing rows of card backs, like the UNO reference** (owner's marks, 2026-12-01 — replaces the held fans and their 50° turn from earlier that day): each side player's row runs along their side of the table from the far corner to the near one, the partner's across the far edge; every card stands almost upright facing the table centre, the next card in front of the one before, so the nearest shows its whole «400» back; slight fan. Partner's cards stay backs (never another player's hand) |
 | D23 | Spectator delay | Spectators watch **30 s behind** the live game (all hands, bids, plays, sounds). Enforced on the server: spectators never receive live data. Owner chose 30 s knowing it is partial protection (cards seen may still be unplayed) |
 | D24 | Block / report players | **Not needed** |
 | D25 | Expiry of friend requests and room invitations | **They don't expire** |

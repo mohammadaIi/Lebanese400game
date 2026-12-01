@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { DisplayState } from '../game/driver';
 import { backMaterial, bodyMaterial, cardGeometry, faceMaterial } from './cards3d';
-import { dealTarget, deckSlot, fanTop, heldFan, myHand, openRow, pileSlot, posOf, trickSlot, type Xform } from './layout';
+import { dealTarget, deckSlot, myHand, opponentRow, openRow, pileSlot, posOf, rowExit, trickSlot, type Xform } from './layout';
 
 const tmpQ = new THREE.Quaternion();
 const tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -214,7 +214,7 @@ export function CardsLayer({ display, atlas, aspect, selected, playable, canDeal
         }
       } else if (!known) {
         const spawn = dealTarget(pos, 6);
-        heldFan(pos, display.handCounts[seat] ?? 0).forEach((x, i) => backs.push({ key: `fan-${seat}-${i}`, x, from: spawn }));
+        opponentRow(pos, display.handCounts[seat] ?? 0, aspect).forEach((x, i) => backs.push({ key: `row-${seat}-${i}`, x, from: spawn }));
       }
     }
   }
@@ -226,8 +226,8 @@ export function CardsLayer({ display, atlas, aspect, selected, playable, canDeal
       display.sweeping && display.trickWinner !== null
         ? pileSlot(posOf(persp, display.trickWinner), display.piles[display.trickWinner] ?? 0)
         : trickSlot(pos, order, p.cardId);
-    // an opponent's card leaves the top of their fan; known cards (mine, spectators) glide from where they are
-    faces.push({ id: p.cardId, target, from: fanTop(pos), dim: false, selected: false, interactive: false });
+    // an opponent's card leaves the middle of their row; known cards (mine, spectators) glide from where they are
+    faces.push({ id: p.cardId, target, from: rowExit(pos, aspect), dim: false, selected: false, interactive: false });
   });
 
   // trick piles

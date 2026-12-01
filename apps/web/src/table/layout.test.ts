@@ -2,7 +2,7 @@ import { DECK, sortHand } from '@l400/engine';
 import { describe, expect, it } from 'vitest';
 import { faceSpec, UNO_COLORS } from './cardArt';
 import * as THREE from 'three';
-import { cameraFor, FAN, fanPivot, fanSpread, heldFan, myHand, pileSlot, posOf, trickSlot, type Xform } from './layout';
+import { cameraFor, myHand, opponentRow, pileSlot, posOf, rowExit, trickSlot, type Xform } from './layout';
 
 describe('card faces (D19 pure UNO style)', () => {
   it('52 distinct faces with the confirmed colours and symbols', () => {
@@ -53,72 +53,107 @@ describe('table layout (spec §11.2)', () => {
   });
 });
 
-describe('held fans (D22 — real hands)', () => {
+describe('opponent rows (D22 revised — standing rows like the UNO reference)', () => {
   const quat = (x: Xform) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x.r[0], x.r[1], x.r[2], 'YXZ'));
   const local = (x: Xform, lx: number, ly: number, lz = 0) =>
     new THREE.Vector3(lx, ly, lz).multiplyScalar(x.s ?? 1).applyQuaternion(quat(x)).add(new THREE.Vector3(...x.p));
+  const back = (x: Xform) => new THREE.Vector3(0, 0, -1).applyQuaternion(quat(x));
+  const corners: [number, number][] = [
+    [-0.32, -0.5],
+    [0.32, -0.5],
+    [-0.32, 0.5],
+    [0.32, 0.5],
+  ];
+  const SHAPES = [0.46, 390 / 664, 1, 16 / 9]; // tall phone … desktop
+  const SIDES = ['left', 'top', 'right'] as const;
+  const camera = (aspect: number) => {
+    const c = cameraFor(aspect);
+    const cam = new THREE.PerspectiveCamera(c.fov, aspect, 0.1, 100);
+    cam.position.set(...c.position);
+    cam.lookAt(new THREE.Vector3(...c.target));
+    cam.updateMatrixWorld();
+    return cam;
+  };
 
-  it('every card pivots from the same point (bottom centres meet at the hand, stacked like a real deck)', () => {
-    for (const pos of ['left', 'top', 'right'] as const) {
-      const pivot = new THREE.Vector3(...fanPivot(pos));
-      heldFan(pos, 13).forEach((x, i) => {
-        const back = new THREE.Vector3(0, 0, -1).applyQuaternion(quat(x));
-        const d = local(x, 0, -0.5).sub(pivot);
-        const along = d.dot(back); // stacking offset toward the viewer
-        expect(along).toBeCloseTo(i * FAN.depth, 5);
-        expect(d.addScaledVector(back, -along).length()).toBeLessThan(0.03); // in the fan plane: at the pivot
-      });
-      expect(FAN.depth).toBeGreaterThan(0.012 * FAN.scale); // no card cuts into the next one
+  it('one card per card in hand', () => {
+    for (const pos of SIDES) {
+      expect(opponentRow(pos, 13, 1)).toHaveLength(13);
+      expect(opponentRow(pos, 1, 1)).toHaveLength(1);
+      expect(opponentRow(pos, 0, 1)).toHaveLength(0);
     }
   });
 
-  it('cards open evenly into an arc; the spread grows with the number of cards and is capped', () => {
-    const angle = (fan: Xform[]) => {
-      const up = (x: Xform) => new THREE.Vector3(0, 1, 0).applyQuaternion(quat(x));
-      return up(fan[0]!).angleTo(up(fan[fan.length - 1]!));
-    };
-    expect(angle(heldFan('top', 13))).toBeCloseTo(fanSpread(13), 5);
-    expect(fanSpread(13)).toBeLessThanOrEqual(FAN.maxSpread);
-    expect(angle(heldFan('top', 5))).toBeLessThan(angle(heldFan('top', 13)));
-    const tops = heldFan('top', 9).map((x) => local(x, 0, 0.5));
-    const gaps = tops.slice(1).map((p, i) => p.distanceTo(tops[i]!));
-    for (const g of gaps) expect(g).toBeCloseTo(gaps[0]!, 2);
-    expect(heldFan('left', 1)).toHaveLength(1);
-    expect(heldFan('left', 0)).toHaveLength(0);
-  });
-
-  it('side fans open toward their player (owner marks): left turned counter-clockwise, right clockwise, mirror images', () => {
-    for (const aspect of [0.46, 16 / 9]) {
-      const c = cameraFor(aspect);
-      const cam = new THREE.PerspectiveCamera(c.fov, aspect, 0.1, 100);
-      cam.position.set(...c.position);
-      cam.lookAt(new THREE.Vector3(...c.target));
-      cam.updateMatrixWorld();
-      // where a card points on screen: 0° = straight up, positive = clockwise
-      const screenAngle = (x: Xform) => {
-        const b = local(x, 0, -0.5).project(cam);
-        const t = local(x, 0, 0.5).project(cam);
-        return (Math.atan2((t.x - b.x) * aspect, t.y - b.y) * 180) / Math.PI;
-      };
-      const left = heldFan('left', 13).map(screenAngle);
-      const right = heldFan('right', 13).map(screenAngle);
-      expect(left[6]!).toBeLessThan(-60); // the middle card leans toward the left-hand player…
-      expect(left[6]!).toBeGreaterThan(-120); // …without hanging down
-      right.forEach((a, i) => expect(a).toBeCloseTo(-left[i]!, 4));
-      // the top card of the stack is the most upright one, so its back reads the right way up
-      expect(Math.abs(left[12]!)).toBeLessThan(Math.abs(left[0]!));
+  it('each card stands in front of the one before it, the backs face the viewer, and no card cuts into the next', () => {
+    for (const aspect of SHAPES) {
+      const eye = camera(aspect).position;
+      for (const pos of SIDES) {
+        const row = opponentRow(pos, 13, aspect);
+        row.forEach((x, i) => {
+          // all cards are parallel (they only turn within their own plane)…
+          expect(back(x).angleTo(back(row[0]!))).toBeLessThan(1e-6);
+          const toEye = eye.clone().sub(new THREE.Vector3(...x.p)).normalize();
+          expect(back(x).dot(toEye)).toBeGreaterThan(0.25);
+          if (i === 0) return;
+          // …and each one lies on the viewer's side of the one before, more than a card's thickness away
+          const prev = row[i - 1]!;
+          const gap = new THREE.Vector3(...x.p).sub(new THREE.Vector3(...prev.p)).dot(back(prev));
+          expect(gap).toBeGreaterThan(0.012 * (x.s ?? 1));
+        });
+      }
     }
   });
 
-  it('backs face the camera (side fans are turned toward it, not edge-on)', () => {
-    for (const aspect of [0.46, 16 / 9]) {
-      const cam = new THREE.Vector3(...cameraFor(aspect).position);
-      for (const pos of ['left', 'top', 'right'] as const) {
-        for (const x of heldFan(pos, 13)) {
-          const back = new THREE.Vector3(0, 0, -1).applyQuaternion(quat(x));
-          const toCam = cam.clone().sub(new THREE.Vector3(...x.p)).normalize();
-          expect(back.dot(toCam)).toBeGreaterThan(0.45);
+  it('every card stands on the table — none sinks into it or floats above it', () => {
+    for (const aspect of SHAPES) {
+      for (const pos of SIDES) {
+        for (const x of opponentRow(pos, 13, aspect)) {
+          const low = Math.min(...corners.map(([lx, ly]) => local(x, lx, ly).y));
+          expect(low).toBeGreaterThan(0.005);
+          expect(low).toBeLessThan(0.05);
         }
+      }
+    }
+  });
+
+  it("left and right rows are mirror images; the partner's row is level and evenly spaced", () => {
+    for (const aspect of SHAPES) {
+      const l = opponentRow('left', 9, aspect);
+      const r = opponentRow('right', 9, aspect);
+      l.forEach((x, i) => {
+        for (const [lx, ly] of corners) {
+          const a = local(x, -lx, ly);
+          const b = local(r[i]!, lx, ly);
+          expect(b.x).toBeCloseTo(-a.x, 6);
+          expect(b.y).toBeCloseTo(a.y, 6);
+          expect(b.z).toBeCloseTo(a.z, 6);
+        }
+      });
+      const top = opponentRow('top', 9, aspect);
+      const gaps = top.slice(1).map((x, i) => x.p[0] - top[i]!.p[0]);
+      for (const g of gaps) expect(g).toBeCloseTo(gaps[0]!, 9);
+      expect(gaps[0]).toBeGreaterThan(0);
+      for (const x of top) expect(x.p[2]).toBeCloseTo(top[0]!.p[2], 9);
+    }
+  });
+
+  it('rows grow with the cards in hand and every card stays on screen, phones to desktop', () => {
+    for (const aspect of SHAPES) {
+      const cam = camera(aspect);
+      for (const pos of SIDES) {
+        const span = (n: number) => {
+          const row = opponentRow(pos, n, aspect);
+          return new THREE.Vector3(...row[0]!.p).distanceTo(new THREE.Vector3(...row.at(-1)!.p));
+        };
+        expect(span(13)).toBeGreaterThan(span(5));
+        for (const x of opponentRow(pos, 13, aspect)) {
+          for (const [lx, ly] of corners) {
+            const v = local(x, lx, ly).project(cam);
+            expect(Math.abs(v.x), `${pos} @ ${aspect.toFixed(2)}`).toBeLessThan(0.99);
+            expect(Math.abs(v.y), `${pos} @ ${aspect.toFixed(2)}`).toBeLessThan(0.99);
+          }
+        }
+        // a played card leaves from just above the middle of the row
+        expect(rowExit(pos, aspect).p[1]).toBeGreaterThan(opponentRow(pos, 1, aspect)[0]!.p[1]);
       }
     }
   });
