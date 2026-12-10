@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { SettingsButton } from '../App';
 import { LevelBar, MatchRow, StatTiles } from '../hud/profileParts';
+import { Bell, FriendButton } from '../hud/social';
 import { Avatar, errorText, Modal } from '../hud/ui';
 import { api } from '../net/api';
 import { RequestError } from '../net/client';
@@ -76,7 +77,10 @@ export function Profile({ own = false }: { own?: boolean }) {
         <button className="btn btn-ghost !px-3 !py-2" onClick={() => nav('/')} data-testid="profile-back">
           ← {t('auth.back')}
         </button>
-        <SettingsButton />
+        <div className="flex gap-2">
+          {session && <Bell />}
+          <SettingsButton />
+        </div>
       </header>
       {u && (
         <section className="panel flex flex-col items-center gap-3 p-5 text-center sm:flex-row sm:text-start">
@@ -92,10 +96,12 @@ export function Profile({ own = false }: { own?: boolean }) {
             )}
             <LevelBar xp={u.xp} />
           </div>
-          {mine && (
+          {mine ? (
             <button className="btn btn-ghost" onClick={() => setEditing(true)} data-testid="edit-profile">
               ✏️ {t('profile.edit')}
             </button>
+          ) : (
+            <FriendButton user={u} />
           )}
         </section>
       )}

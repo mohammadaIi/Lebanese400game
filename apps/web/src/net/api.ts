@@ -6,7 +6,8 @@ import type { MatchSummary, Me, PublicProfile, SessionResponse } from '@l400/sha
 import { client, RequestError, SERVER_URL } from './client';
 import { setSession, useApp } from './store';
 
-async function call<T>(path: string, init: { method?: string; json?: unknown; body?: Blob; auth?: boolean } = {}): Promise<T> {
+/** A request to the game server with my session; failures become `RequestError`s with the server's error code. */
+export async function call<T>(path: string, init: { method?: string; json?: unknown; body?: Blob; auth?: boolean } = {}): Promise<T> {
   const headers: Record<string, string> = {};
   const token = useApp.getState().session?.token;
   if (init.auth !== false && token) headers.authorization = `Bearer ${token}`;

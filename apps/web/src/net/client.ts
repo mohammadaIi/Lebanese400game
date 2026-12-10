@@ -3,8 +3,21 @@
  * after reconnecting (D14: the player gets their seat back), and fan-out of
  * server snapshots to the store and the game driver.
  */
-import { type Ack, type ApiError, type ClientAction, type GameSnapshot, getSticker, type GuestLoginResponse, type RoomPreview, type RoomSnapshot, type StickerId } from '@l400/shared';
+import {
+  type Ack,
+  type ApiError,
+  type AppNotification,
+  type ClientAction,
+  type GameSnapshot,
+  getSticker,
+  type GuestLoginResponse,
+  type PresenceStatus,
+  type RoomPreview,
+  type RoomSnapshot,
+  type StickerId,
+} from '@l400/shared';
 import { io, type Socket } from 'socket.io-client';
+import { socialEvents } from './social';
 import { type Session, setSession, useApp } from './store';
 
 export const SERVER_URL: string = (import.meta.env.VITE_SERVER_URL as string | undefined) ?? `${location.protocol}//${location.hostname}:8080`;
@@ -56,6 +69,7 @@ class GameClient {
       useApp.setState({ connection: 'online' });
       if (this.hadConnection) void this.rejoin();
       this.hadConnection = true;
+      socialEvents.connected();
     });
     socket.on('disconnect', () => useApp.setState({ connection: 'offline' }));
     socket.on('connect_error', (err) => {
@@ -83,6 +97,12 @@ class GameClient {
     socket.on('spectate:result', (info: { code: string; approved: boolean }) => {
       useApp.setState({ spectate: { code: info.code, status: info.approved ? 'approved' : 'denied' } });
     });
+    // Phase 5b — friends and notifications (D34–D37)
+    socket.on('friend:status', (info: { userId: string; status: PresenceStatus }) => socialEvents.status(info));
+    socket.on('friends:changed', () => socialEvents.changed());
+    socket.on('notify:new', (n: AppNotification) => socialEvents.added(n));
+    socket.on('notify:removed', (info: { id: string }) => socialEvents.removed(info));
+    socket.on('notify:read', () => socialEvents.read());
   }
 
   /** After the session changes (signed in, new name or picture): reconnect with the new token. */

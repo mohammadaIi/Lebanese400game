@@ -7,6 +7,7 @@ import { SettingsButton } from '../App';
 import { sound } from '../audio/SoundEngine';
 import type { GameDriver } from '../game/driver';
 import { BiddingPanel, MatchEnd, RoundOverlay, ScoreboardModal, SeatBadge, SpectatorRequests, secondsLeft, seatName, TieDecision, useClockOffset, useNow } from '../hud/hud';
+import { InviteFriendsButton } from '../hud/social';
 import { StickerLayer, StickerTray } from '../hud/stickers';
 import { errorText, LegendModal, Modal } from '../hud/ui';
 import { client, RequestError } from '../net/client';
@@ -148,6 +149,7 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
               🔄
             </button>
           )}
+          <InviteFriendsButton room={room} compact />
         </div>
         <div className="flex min-w-0 items-center gap-3 rounded-full bg-black/40 px-3 py-1 text-sm font-bold" dir="ltr">
           <span className="truncate opacity-80">{display.decisive ? `⚡ ${t('game.decisive')}` : t('game.round', { n: display.roundNumber })}</span>

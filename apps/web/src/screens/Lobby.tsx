@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { SettingsButton } from '../App';
+import { InviteFriendsButton } from '../hud/social';
 import { Avatar, botAvatar, errorText, Modal } from '../hud/ui';
 import { client, RequestError } from '../net/client';
 import { toast } from '../net/store';
@@ -181,6 +182,7 @@ export function Lobby({ room }: { room: RoomSnapshot }) {
       </header>
 
       <ShareInvite room={room} />
+      <InviteFriendsButton room={room} />
 
       <section className="relative grid w-full grid-cols-3 grid-rows-3 gap-2">
         <div className="col-start-2 row-start-2 flex items-center justify-center rounded-full bg-[radial-gradient(circle,#8a5a35,#5a3920)] p-2 text-center text-xs opacity-90 shadow-inner">

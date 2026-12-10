@@ -1,7 +1,6 @@
 /**
- * Main dashboard (brief §12.1, Phase 5a): who I am (picture, name, level, XP),
- * my numbers, my latest matches, and the ways into a game.
- * Friends and notifications come with Phase 5b.
+ * Main dashboard (brief §12.1, Phases 5a–5b): who I am (picture, name, level, XP),
+ * my numbers, my latest matches, the ways into a game, my friends and the bell.
  */
 import { type PublicProfile, RoomCodeSchema } from '@l400/shared';
 import { useEffect, useState } from 'react';
@@ -9,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { SettingsButton } from '../App';
 import { LevelBar, MatchRow, StatTiles } from '../hud/profileParts';
+import { Bell, FriendsCard } from '../hud/social';
 import { Avatar, errorText } from '../hud/ui';
 import { api } from '../net/api';
 import { accountsEnabled } from '../net/auth';
@@ -64,7 +64,10 @@ export function Dashboard() {
           <Logo size={44} />
           <span className="text-xl font-black">{t('app.name')}</span>
         </div>
-        <SettingsButton />
+        <div className="flex gap-2">
+          <Bell />
+          <SettingsButton />
+        </div>
       </header>
 
       <Link to={profileLink} className="panel flex items-center gap-4 p-4" data-testid="profile-card">
@@ -117,6 +120,8 @@ export function Dashboard() {
           </div>
         </div>
       </section>
+
+      {!guest && <FriendsCard />}
 
       <section className="panel space-y-3 p-4">
         <h2 className="font-black">{t('profile.stats')}</h2>
