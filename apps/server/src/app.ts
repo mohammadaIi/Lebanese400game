@@ -4,9 +4,12 @@ import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
 import type { MatchConfig } from '@l400/engine';
+import { SupabaseAdmin, SupabaseVerifier } from './auth/supabase';
 import { TokenService } from './auth/tokens';
 import type { Config } from './config';
-import type { MatchRepository } from './db/repository';
+import type { Store } from './db/repository';
+import { registerAccountRoutes } from './http/accountRoutes';
+import { installErrorHandler } from './http/errors';
 import { registerRoutes } from './http/routes';
 import { Realtime, type RealtimeOptions } from './realtime/socket';
 import { type Clock, realClock } from './rooms/clock';
@@ -16,7 +19,9 @@ import { secureRng } from './rng';
 
 export interface ServerOptions {
   config: Config;
-  repo: MatchRepository;
+  repo: Store;
+  /** Tests only — checks Supabase logins against local keys instead of the owner's project. */
+  supabase?: { verifier: SupabaseVerifier; admin: SupabaseAdmin | null };
   /** Tests only — production uses the owner-confirmed DEFAULT_TIMING. */
   timing?: Partial<Timing>;
   /** Tests only — production uses the confirmed rules (target 41). */
@@ -45,6 +50,7 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
   });
   await app.register(cors, { origin: config.corsOrigins, credentials: false });
   await app.register(rateLimit, { global: false });
+  installErrorHandler(app);
 
   const tokens = new TokenService(config.jwtSecret);
   const io = new Server(app.server, {
@@ -69,6 +75,11 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
   });
   realtime.attach(manager);
   registerRoutes(app, { tokens, repo: opts.repo, manager, startedAt: Date.now() });
+  const supabase = opts.supabase ?? {
+    verifier: new SupabaseVerifier({ url: config.supabaseUrl, jwtSecret: config.supabaseJwtSecret }),
+    admin: config.supabaseUrl && config.supabaseServiceRoleKey ? new SupabaseAdmin(config.supabaseUrl, config.supabaseServiceRoleKey) : null,
+  };
+  registerAccountRoutes(app, { tokens, verifier: supabase.verifier, admin: supabase.admin, repo: opts.repo });
 
   const sweep = setInterval(() => manager.sweep(), 60_000);
   sweep.unref();

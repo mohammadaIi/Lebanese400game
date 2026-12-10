@@ -134,6 +134,13 @@ export const ERROR_CODES = [
   'NOT_A_PLAYER',
   'BOT_CONTROLLED',
   'STALE_SEQ',
+  // accounts (Phase 5a)
+  'ACCOUNTS_DISABLED',
+  'USERNAME_TAKEN',
+  'USERNAME_INVALID',
+  'GUEST_NOT_ALLOWED',
+  'PHOTO_INVALID',
+  'NOT_FOUND',
   // engine (see @l400/engine ErrorCode)
   'WRONG_PHASE',
   'NOT_YOUR_TURN',
@@ -169,6 +176,8 @@ export type SeatOccupantInfo =
       kind: 'human';
       userId: string;
       displayName: string;
+      /** `preset:<id>` or `photo:<version>` (D27, D33); null = initials. */
+      avatar: string | null;
       ready: boolean;
       connected: boolean;
       /** 'bot' while a bot is playing this seat (disconnected or left). */
@@ -257,5 +266,5 @@ export interface RoomPreview {
   status: RoomStatus;
   locked: boolean;
   ownerName: string;
-  seats: ({ kind: 'empty' } | { kind: 'bot'; name: string } | { kind: 'human'; displayName: string })[];
+  seats: ({ kind: 'empty' } | { kind: 'bot'; name: string } | { kind: 'human'; displayName: string; avatar: string | null; userId: string })[];
 }

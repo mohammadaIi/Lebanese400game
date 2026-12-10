@@ -5,13 +5,16 @@ export interface AuthUser {
   id: string;
   displayName: string;
   isGuest: boolean;
+  /** `preset:<id>` / `photo:<version>`; absent in tokens issued before Phase 5a. */
+  avatar?: string | null;
 }
 
 const ISSUER = 'lebanese400';
 
 /**
- * Session tokens (HS256). Guest accounts today; Phase 5 adds email / Google /
- * Apple via Supabase, verified behind the same `verify()`.
+ * Game session tokens (HS256) for guests and accounts. Accounts sign in with
+ * Supabase (D29); the server checks that login once (`/auth/session`) and then
+ * issues one of these, so sockets and rooms work the same for everyone.
  */
 export class TokenService {
   private readonly key: Uint8Array;
@@ -21,7 +24,7 @@ export class TokenService {
   }
 
   issue(user: AuthUser, ttl = '30d'): Promise<string> {
-    return new SignJWT({ name: user.displayName, guest: user.isGuest })
+    return new SignJWT({ name: user.displayName, guest: user.isGuest, ...(user.avatar ? { av: user.avatar } : {}) })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(user.id)
       .setIssuer(ISSUER)
@@ -35,6 +38,7 @@ export class TokenService {
     const { payload } = await jwtVerify(token, this.key, { issuer: ISSUER, algorithms: ['HS256'] });
     const id = UserIdSchema.parse(payload.sub);
     const displayName = DisplayNameSchema.parse(payload.name);
-    return { id, displayName, isGuest: payload.guest === true };
+    const avatar = typeof payload.av === 'string' && payload.av.length <= 64 ? payload.av : null;
+    return { id, displayName, isGuest: payload.guest === true, avatar };
   }
 }

@@ -52,6 +52,17 @@ The owner has final authority. Nothing here changes without explicit approval.
 | D26 | Video stickers | The owner's 5 clips are stickers that **pop up beside the sender with sound** for the whole table. **Players only** can send (one every 3 s); spectators see and hear them with their 30 s delay. **Bots sometimes react** (about 60% after winning a trick with the Ace of Hearts, 25% after making their bid, 20% when an opponent is broken; at most one bot sticker per room every 20 s) |
 | D27 | Avatars | Each player can **upload a photo or pick a preset character** (Phase 5) |
 | D28 | Restart match | Button **«إعادة المباراة»** (فتّة stays = trick) for the **room owner only**, enforced by the server; confirmation «هل أنت متأكد أنك تريد إعادة المباراة؟ سيتم إنهاء المباراة الحالية والبدء من جديد.» with «تأكيد» / «إلغاء». **Only during a match.** Same seats and room; scores, round, bids and tricks back to zero; fresh shuffle and the **owner deals first by tapping the deck**, as at any start. A player who left stays replaced by a bot. Everyone sees "<name> restarted the match"; spectators at their delay. The old match is kept as "restarted" (no result) |
+| D29 | Sign-in service | **Supabase Auth** for email + password (with email confirmation and password reset), Google and Apple; guests as before. Our server checks Supabase's token and issues its own game session (2026-12-10) |
+| D30 | Guest who creates an account | **Keeps everything**: the guest becomes the account (matches, stats, XP). If that login already belongs to an account, the player signs in to it; the guest's matches are not merged (2026-12-10) |
+| D31 | Usernames | **Unique, Arabic or English**: 3–20 letters, digits or `_`, no spaces; uniqueness ignores look-alikes (case, Arabic diacritics/tatweel, أ/إ/آ → ا, ى → ي); a few names reserved; can be changed later. The username is the public player ID (2026-12-10) |
+| D32 | Matches with bots | Count for **history, stats and XP**; the **wins leaderboard** counts only matches with at least one other human (2026-12-10) |
+| D33 | XP, leavers, photos, deletion (recommended defaults, 2026-12-10) | Finished match: win **+100**, tie **+50**, loss **+25**, plus **+10 per made bid**; abandoned/restarted matches give nothing; level L needs 50·L·(L−1) XP in total (tunable). A player who **leaves mid-match** gets no XP and the match counts as a **loss** for them. **Photos** for accounts (256 px, ≤ 200 KB, stored by our server); guests pick one of 12 preset characters. **Delete account** removes the profile and login; past matches show "Deleted player" |
+
+## Owner's standing instruction (2026-12-10)
+
+> "From now on take the recommended decisions without asking me."
+
+Open choices are decided with the recommended option and recorded here (marked *recommended default*), so the owner can review or change any of them. Things only the owner can do — creating accounts, keys, payments — are still reported, not decided.
 
 ## Pending questions (ask before the relevant phase)
 
@@ -88,7 +99,7 @@ P1–P3 were answered on 2026-11-30 (→ D12–D15); P7 (sound style) → D16–
 | 2 — Rules engine + tests | **Done** (`packages/engine`, 61 tests). Database & auth design moves to Phase 3/5 together with the server |
 | 3 — Multiplayer backend | **Done** (`packages/shared`, `apps/server`): rooms, invites, guest login, Socket.IO, timers, bot takeover, spectators, Postgres persistence |
 | 4 — 3D table (web) | **Done** (`apps/web`, `assets/`, `tools/audio`): café-terrace 3D table, UNO-style card atlas, camera-anchored hand, animation queue, HUD, lobby & invite links, Arabic/English, sounds & music |
-| 5 — Dashboard & social | Not started |
+| 5 — Dashboard & social | **In progress** — 5a accounts & profiles (D29–D33); next 5b friends & notifications, 5c rankings & achievements |
 | 6 — Android / iOS | Not started |
 | 7 — QA | Not started |
 | 8 — Deployment | Not started |

@@ -1,0 +1,214 @@
+/**
+ * Phase 5a — accounts and profiles over HTTP (D29–D33).
+ *
+ * Security:
+ * - Every /me route needs the game session token (`Authorization: Bearer …`);
+ *   who the player is always comes from that token, never from the body.
+ * - Public profiles show only public fields (no email, no login ids).
+ * - Photos are type-checked by their bytes, size-limited, and served with
+ *   `nosniff` and a sandboxing CSP.
+ */
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import {
+  checkUsername,
+  DisplayNameSchema,
+  levelFor,
+  type Me,
+  PHOTO_MAX_BYTES,
+  PHOTO_TYPES,
+  type PublicProfile,
+  type PublicUser,
+  type SessionResponse,
+  SessionRequestSchema,
+  UpdateMeSchema,
+  UserIdSchema,
+  usernameKey,
+} from '@l400/shared';
+import type { SupabaseAdmin, SupabaseVerifier } from '../auth/supabase';
+import type { AuthUser, TokenService } from '../auth/tokens';
+import type { AccountRecord, Store } from '../db/repository';
+import { HttpError } from './errors';
+
+export interface AccountDeps {
+  tokens: TokenService;
+  verifier: SupabaseVerifier;
+  admin: SupabaseAdmin | null;
+  repo: Store;
+}
+
+export function publicUser(u: AccountRecord): PublicUser {
+  return {
+    id: u.id,
+    username: u.username,
+    displayName: u.username ?? u.displayName,
+    avatar: u.avatar,
+    xp: u.xp,
+    level: levelFor(u.xp).level,
+    isGuest: u.isGuest,
+  };
+}
+
+function me(u: AccountRecord, email: string | null = null): Me {
+  return { ...publicUser(u), email };
+}
+
+/** Image type from the first bytes — never trust the declared content type alone. */
+export function sniffImage(b: Buffer): (typeof PHOTO_TYPES)[number] | null {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps): void {
+  const { tokens, verifier, admin, repo } = deps;
+
+  app.addContentTypeParser([...PHOTO_TYPES], { parseAs: 'buffer', bodyLimit: 256 * 1024 }, (_req, body, done) => done(null, body));
+
+  async function caller(req: FastifyRequest): Promise<AuthUser> {
+    const h = req.headers.authorization;
+    if (!h || !h.startsWith('Bearer ')) throw new HttpError(401, 'UNAUTHENTICATED', 'Sign in first');
+    try {
+      return await tokens.verify(h.slice(7));
+    } catch {
+      throw new HttpError(401, 'UNAUTHENTICATED', 'Session expired — sign in again');
+    }
+  }
+
+  /** The caller's record; a guest whose login was never stored gets one now. */
+  async function record(u: AuthUser): Promise<AccountRecord> {
+    const found = await repo.getUser(u.id);
+    if (found && !found.deleted) return found;
+    if (found?.deleted || !u.isGuest) throw new HttpError(401, 'UNAUTHENTICATED', 'Account not found — sign in again');
+    await repo.upsertUser({ id: u.id, displayName: u.displayName, isGuest: true });
+    return (await repo.getUser(u.id)) as AccountRecord;
+  }
+
+  const issue = (u: AccountRecord) => tokens.issue({ id: u.id, displayName: u.username ?? u.displayName, isGuest: u.isGuest, avatar: u.avatar });
+
+  // ---- sign in with Supabase (D29), the guest becomes the account (D30)
+  app.post('/auth/session', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req): Promise<SessionResponse> => {
+    const body = SessionRequestSchema.safeParse(req.body ?? {});
+    if (!body.success) throw new HttpError(400, 'BAD_REQUEST', 'Invalid request');
+    if (!verifier.enabled) throw new HttpError(503, 'ACCOUNTS_DISABLED', 'Accounts are not available yet');
+    let identity;
+    try {
+      identity = await verifier.verify(body.data.accessToken);
+    } catch {
+      throw new HttpError(401, 'UNAUTHENTICATED', 'Sign-in could not be verified');
+    }
+    let u = await repo.findByAuthId(identity.authId);
+    if (!u && body.data.guestToken) {
+      const guest = await tokens.verify(body.data.guestToken).catch(() => null);
+      if (guest?.isGuest && (await repo.linkGuest(guest.id, identity.authId))) u = await repo.getUser(guest.id);
+    }
+    if (!u) {
+      const raw = identity.name ?? identity.email?.split('@')[0] ?? '';
+      const named = DisplayNameSchema.safeParse(raw.slice(0, 20));
+      u = await repo.createAccount({ id: randomUUID(), authId: identity.authId, displayName: named.success ? named.data : 'Player' });
+    }
+    return { token: await issue(u), user: me(u, identity.email), needsUsername: !u.username };
+  });
+
+  // ---- my own profile
+  app.get('/me', async (req): Promise<Me> => me(await record(await caller(req))));
+
+  app.get('/me/profile', async (req): Promise<PublicProfile> => {
+    const u = await record(await caller(req));
+    return { user: publicUser(u), stats: await repo.stats(u.id), recent: await repo.history(u.id, { limit: 5 }) };
+  });
+
+  app.get<{ Querystring: { before?: string; limit?: string } }>('/me/matches', async (req) => {
+    const u = await record(await caller(req));
+    return repo.history(u.id, page(req.query));
+  });
+
+  app.patch('/me', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req) => {
+    const u = await record(await caller(req));
+    const body = UpdateMeSchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      const badName = body.error.issues.some((i) => i.path[0] === 'username');
+      throw new HttpError(400, badName ? 'USERNAME_INVALID' : 'BAD_REQUEST', badName ? 'Invalid username' : 'Invalid request');
+    }
+    if (body.data.username !== undefined) {
+      if (u.isGuest) throw new HttpError(403, 'GUEST_NOT_ALLOWED', 'Create an account to choose a username');
+      const check = checkUsername(body.data.username);
+      if (!check.ok) throw new HttpError(400, 'USERNAME_INVALID', check.problem);
+      if (!(await repo.setUsername(u.id, check.username, check.key))) throw new HttpError(409, 'USERNAME_TAKEN', 'That name is taken');
+    }
+    if (body.data.avatar !== undefined) await repo.setAvatar(u.id, body.data.avatar);
+    const fresh = (await repo.getUser(u.id)) as AccountRecord;
+    return { token: await issue(fresh), user: me(fresh) };
+  });
+
+  // ---- photo (accounts only, D33)
+  app.put('/me/photo', { bodyLimit: 256 * 1024, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const u = await record(await caller(req));
+    if (u.isGuest) throw new HttpError(403, 'GUEST_NOT_ALLOWED', 'Create an account to upload a photo');
+    const body = req.body;
+    if (!Buffer.isBuffer(body) || body.length === 0 || body.length > PHOTO_MAX_BYTES) throw new HttpError(400, 'PHOTO_INVALID', 'Photo too large or empty');
+    const type = sniffImage(body);
+    if (!type || type !== req.headers['content-type']) throw new HttpError(400, 'PHOTO_INVALID', 'Only JPEG, PNG or WebP');
+    const version = await repo.savePhoto(u.id, type, body);
+    await repo.setAvatar(u.id, `photo:${version}`);
+    const fresh = (await repo.getUser(u.id)) as AccountRecord;
+    return { token: await issue(fresh), user: me(fresh) };
+  });
+
+  app.get<{ Params: { userId: string } }>('/photos/:userId', { config: { rateLimit: { max: 600, timeWindow: '1 minute' } } }, async (req, reply: FastifyReply) => {
+    const id = UserIdSchema.safeParse(req.params.userId);
+    const photo = id.success ? await repo.getPhoto(id.data) : null;
+    if (!photo) throw new HttpError(404, 'NOT_FOUND', 'No photo');
+    return reply
+      .header('content-type', photo.contentType)
+      .header('cache-control', 'public, max-age=31536000, immutable') // links carry ?v=<version>
+      .header('x-content-type-options', 'nosniff')
+      .header('content-security-policy', "default-src 'none'; sandbox")
+      .header('cross-origin-resource-policy', 'cross-origin')
+      .send(photo.bytes);
+  });
+
+  // ---- delete account (needed for the app stores, D33)
+  app.delete('/me', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const u = await record(await caller(req));
+    if (u.isGuest) throw new HttpError(403, 'GUEST_NOT_ALLOWED', 'Guests have no account to delete');
+    await repo.deleteAccount(u.id);
+    if (admin && u.authId) {
+      try {
+        await admin.deleteUser(u.authId);
+      } catch (err) {
+        req.log.error({ err }, 'could not delete the Supabase login'); // the profile is gone either way
+      }
+    }
+    return reply.code(204).send();
+  });
+
+  // ---- public profiles: nothing private (brief §12.2)
+  async function byUsername(name: string): Promise<AccountRecord> {
+    const u = name.length <= 60 ? await repo.findByUsernameKey(usernameKey(decodeURIComponent(name))) : null;
+    if (!u || u.deleted) throw new HttpError(404, 'NOT_FOUND', 'No such player');
+    return u;
+  }
+
+  app.get<{ Params: { username: string } }>('/users/:username', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req): Promise<PublicProfile> => {
+    const u = await byUsername(req.params.username);
+    return { user: publicUser(u), stats: await repo.stats(u.id), recent: await repo.history(u.id, { limit: 10 }) };
+  });
+
+  app.get<{ Params: { username: string }; Querystring: { before?: string; limit?: string } }>(
+    '/users/:username/matches',
+    { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+    async (req) => {
+      const u = await byUsername(req.params.username);
+      return repo.history(u.id, page(req.query));
+    },
+  );
+}
+
+function page(q: { before?: string; limit?: string }): { before?: Date; limit: number } {
+  const limit = Math.min(50, Math.max(1, Number(q.limit) || 20));
+  const before = q.before ? new Date(q.before) : undefined;
+  if (before && Number.isNaN(before.getTime())) throw new HttpError(400, 'BAD_REQUEST', 'Invalid date');
+  return { before, limit };
+}

@@ -14,6 +14,12 @@ const EnvSchema = z.object({
   /** Comma-separated allowed browser origins. Defaults to PUBLIC_WEB_URL. */
   CORS_ORIGINS: z.string().optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  /** D29: the owner's Supabase project, e.g. https://abcd.supabase.co — accounts stay off until set. */
+  SUPABASE_URL: z.string().url().optional(),
+  /** Only for older Supabase projects that sign tokens with a shared secret (HS256). */
+  SUPABASE_JWT_SECRET: z.string().min(32).optional(),
+  /** Server only: lets "Delete account" remove the Supabase login too. Never put it in an app. */
+  SUPABASE_SERVICE_ROLE_KEY: z.string().min(20).optional(),
 });
 
 export interface Config {
@@ -25,6 +31,9 @@ export interface Config {
   publicWebUrl: string;
   corsOrigins: string[];
   logLevel: string;
+  supabaseUrl: string | null;
+  supabaseJwtSecret: string | null;
+  supabaseServiceRoleKey: string | null;
   warnings: string[];
 }
 
@@ -45,6 +54,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     warnings.push('JWT_SECRET not set — using a random secret; sessions end when the server restarts');
   }
   if (!e.DATABASE_URL) warnings.push('DATABASE_URL not set — match results are kept in memory only');
+  if (!e.SUPABASE_URL) warnings.push('SUPABASE_URL not set — accounts are off; players can only play as guests');
+  else if (!e.SUPABASE_SERVICE_ROLE_KEY) warnings.push('SUPABASE_SERVICE_ROLE_KEY not set — deleting an account keeps its Supabase login');
   const corsOrigins = (e.CORS_ORIGINS ?? e.PUBLIC_WEB_URL)
     .split(',')
     .map((s) => s.trim())
@@ -58,6 +69,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     publicWebUrl: e.PUBLIC_WEB_URL,
     corsOrigins,
     logLevel: e.LOG_LEVEL,
+    supabaseUrl: e.SUPABASE_URL ?? null,
+    supabaseJwtSecret: e.SUPABASE_JWT_SECRET ?? null,
+    supabaseServiceRoleKey: e.SUPABASE_SERVICE_ROLE_KEY ?? null,
     warnings,
   };
 }

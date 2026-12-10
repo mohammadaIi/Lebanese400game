@@ -4,6 +4,7 @@
 import {
   bigserial,
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -15,11 +16,38 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
+const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
+  dataType: () => 'bytea',
+  fromDriver: (v) => (Buffer.isBuffer(v) ? v : Buffer.from(v)),
+});
+
 export const users = pgTable('users', {
   id: uuid('id').primaryKey(),
   displayName: text('display_name').notNull(),
   isGuest: boolean('is_guest').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Supabase Auth user id (D29); null for guests. */
+  authId: uuid('auth_id').unique(),
+  /** Public unique name (D31) as typed; null for guests. */
+  username: text('username'),
+  /** Look-alike-free comparison form of the username — unique. */
+  usernameKey: text('username_key').unique(),
+  /** `preset:<id>` or `photo:<version>`. */
+  avatar: text('avatar'),
+  xp: integer('xp').notNull().default(0),
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+});
+
+/** Profile photos (D33): small square images made in the app, served by the game server. */
+export const userPhotos = pgTable('user_photos', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  contentType: text('content_type').notNull(),
+  bytes: bytea('bytes').notNull(),
+  version: integer('version').notNull().default(1),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const matches = pgTable(
@@ -57,6 +85,8 @@ export const matchPlayers = pgTable(
     bidsBroken: integer('bids_broken').notNull().default(0),
     botTakeovers: integer('bot_takeovers').notNull().default(0),
     leftAt: timestamp('left_at', { withTimezone: true }),
+    /** XP this player earned from the match (D33). */
+    xpEarned: integer('xp_earned').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.matchId, t.seat] }), index('match_players_user_idx').on(t.userId)],
 );

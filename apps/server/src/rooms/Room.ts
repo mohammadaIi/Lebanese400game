@@ -59,12 +59,15 @@ import type { Timing } from './timing';
 export interface RoomUser {
   id: string;
   displayName: string;
+  /** `preset:<id>` / `photo:<version>` (D33). */
+  avatar?: string | null;
 }
 
 type HumanOccupant = {
   kind: 'human';
   userId: string;
   displayName: string;
+  avatar: string | null;
   ready: boolean;
   connected: boolean;
   control: 'human' | 'bot';
@@ -255,6 +258,7 @@ export class Room {
           kind: 'human',
           userId: o.userId,
           displayName: o.displayName,
+          avatar: o.avatar,
           ready: o.ready,
           connected: o.connected,
           control: o.control,
@@ -422,6 +426,7 @@ export class Room {
     if (existing !== null) {
       const occ = this.human(existing);
       if (occ.left) throw new RoomError('LEFT_MATCH', 'You left this match');
+      if (user.avatar !== undefined) occ.avatar = user.avatar; // a new picture since they joined
       this.markConnected(existing);
       this.emit({ type: 'room' });
       return { seat: existing };
@@ -963,6 +968,7 @@ export class Room {
       kind: 'human',
       userId: user.id,
       displayName: user.displayName,
+      avatar: user.avatar ?? null,
       ready: false,
       connected: true,
       control: 'human',

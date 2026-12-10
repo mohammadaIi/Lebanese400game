@@ -2,11 +2,11 @@ import { createServer } from './app';
 import { loadConfig } from './config';
 import { connectPostgres } from './db/client';
 import { DrizzleMatchRepository } from './db/drizzleRepository';
-import { MemoryMatchRepository, type MatchRepository } from './db/repository';
+import { MemoryMatchRepository, type Store } from './db/repository';
 
 async function main() {
   const config = loadConfig();
-  let repo: MatchRepository = new MemoryMatchRepository();
+  let repo: Store = new MemoryMatchRepository();
   let closeDb = async () => {};
   if (config.databaseUrl) {
     const pg = await connectPostgres(config.databaseUrl);

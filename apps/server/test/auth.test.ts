@@ -6,9 +6,11 @@ const user = { id: '00000000-0000-4000-8000-000000000001', displayName: 'محم�
 const SECRET = 'x'.repeat(40);
 
 describe('session tokens', () => {
-  it('round-trips a guest user', async () => {
+  it('round-trips a guest user, and an account with its avatar', async () => {
     const t = new TokenService(SECRET);
-    expect(await t.verify(await t.issue(user))).toEqual(user);
+    expect(await t.verify(await t.issue(user))).toEqual({ ...user, avatar: null });
+    const account = { id: user.id, displayName: 'abu_ali', isGuest: false, avatar: 'preset:cedar' };
+    expect(await t.verify(await t.issue(account))).toEqual(account);
   });
 
   it('rejects tampered, foreign, expired and malformed tokens', async () => {
@@ -29,15 +31,23 @@ describe('config', () => {
     expect(() => loadConfig({ NODE_ENV: 'production', DATABASE_URL: 'postgres://x' })).toThrow(/JWT_SECRET/);
     expect(() => loadConfig({ NODE_ENV: 'production', JWT_SECRET: SECRET })).toThrow(/DATABASE_URL/);
     expect(() => loadConfig({ NODE_ENV: 'production', JWT_SECRET: 'short', DATABASE_URL: 'postgres://x' })).toThrow();
-    const ok = loadConfig({ NODE_ENV: 'production', JWT_SECRET: SECRET, DATABASE_URL: 'postgres://x', PUBLIC_WEB_URL: 'https://play.example.com' });
+    const ok = loadConfig({
+      NODE_ENV: 'production',
+      JWT_SECRET: SECRET,
+      DATABASE_URL: 'postgres://x',
+      PUBLIC_WEB_URL: 'https://play.example.com',
+      SUPABASE_URL: 'https://abcd.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: 'service-role-key-xxxxxxxx',
+    });
     expect(ok.corsOrigins).toEqual(['https://play.example.com']);
     expect(ok.warnings).toEqual([]);
+    expect(ok.supabaseUrl).toBe('https://abcd.supabase.co');
   });
 
   it('development works without secrets but warns', () => {
     const c = loadConfig({});
     expect(c.jwtSecret.length).toBeGreaterThanOrEqual(32);
-    expect(c.warnings.length).toBe(2);
+    expect(c.warnings.length).toBe(3); // random JWT secret, no database, no accounts (guests only)
     expect(loadConfig({ CORS_ORIGINS: 'https://a.com, https://b.com' }).corsOrigins).toEqual(['https://a.com', 'https://b.com']);
   });
 });

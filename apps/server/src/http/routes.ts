@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { GuestLoginSchema, type GuestLoginResponse, RoomCodeSchema, type RoomPreview } from '@l400/shared';
 import type { TokenService } from '../auth/tokens';
-import type { MatchRepository } from '../db/repository';
+import type { Store } from '../db/repository';
 import type { RoomManager } from '../rooms/RoomManager';
 
 export function registerRoutes(
   app: FastifyInstance,
-  deps: { tokens: TokenService; repo: MatchRepository; manager: RoomManager; startedAt: number },
+  deps: { tokens: TokenService; repo: Store; manager: RoomManager; startedAt: number },
 ): void {
   app.get('/health', async () => ({
     ok: true,
@@ -54,7 +54,7 @@ export function registerRoutes(
         locked: room.locked,
         ownerName: owner && owner.occupant.kind === 'human' ? owner.occupant.displayName : '',
         seats: snap.seats.map((s) =>
-          s.occupant.kind === 'human' ? { kind: 'human', displayName: s.occupant.displayName } : s.occupant,
+          s.occupant.kind === 'human' ? { kind: 'human', displayName: s.occupant.displayName, avatar: s.occupant.avatar, userId: s.occupant.userId } : s.occupant,
         ),
       };
     },
