@@ -12,7 +12,8 @@ import { UNO_COLORS } from '../table/cardArt';
 export function Modal({ title, children, onClose, testId }: { title: string; children: ReactNode; onClose?: () => void; testId?: string }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4" onClick={onClose} data-testid={testId}>
-      <div className="panel pop w-full max-w-md max-h-[90vh] overflow-y-auto bg-night-900/95 p-5" onClick={(e) => e.stopPropagation()}>
+      {/* `!`: the glass `.panel` background would otherwise show the page through the dialog */}
+      <div className="panel pop w-full max-w-md max-h-[90vh] overflow-y-auto !bg-night-900/95 p-5" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-xl font-black">{title}</h2>
           {onClose && (

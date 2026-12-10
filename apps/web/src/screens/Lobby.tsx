@@ -172,7 +172,7 @@ export function Lobby({ room }: { room: RoomSnapshot }) {
   return (
     <main className="mx-auto flex min-h-full max-w-2xl flex-col items-center gap-4 p-4" data-testid="lobby">
       <header className="flex w-full items-center justify-between gap-2">
-        <button className="btn btn-ghost !py-2" onClick={() => setLeaving(true)}>
+        <button className="btn btn-ghost !py-2" onClick={() => setLeaving(true)} data-testid="lobby-leave">
           ← {t('common.leave')}
         </button>
         <h1 className="text-xl font-black">
@@ -233,7 +233,7 @@ export function Lobby({ room }: { room: RoomSnapshot }) {
               </div>
             </>
           ) : (
-            <button className="btn btn-red w-full" onClick={() => void leave()}>
+            <button className="btn btn-red w-full" onClick={() => void leave()} data-testid="confirm-leave-lobby">
               {t('common.leave')}
             </button>
           )}

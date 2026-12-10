@@ -29,6 +29,16 @@ Copy `.env.example` → `.env`. In production `DATABASE_URL` and `JWT_SECRET` ar
 | `DELETE /me` | Delete the account (profile, photo, Supabase login) |
 | `GET /users/:username` · `/users/:username/matches` | Public profile — nothing private |
 | `GET /photos/:userId?v=` | Profile photos (`nosniff`, sandboxed) |
+| `GET /friends` | Friends (D34) with their status (D35), requests waiting for me and mine |
+| `GET /friends/search?q=` | Accounts by username, look-alikes match (D31): ≥ 2 letters, ≤ 10 results, public fields + relation |
+| `POST /friends/requests` `{ userId }` | Send a request → `{ status: 'sent' }`, or `'friends'` when they had already asked me |
+| `POST /friends/requests/:userId/accept` · `/reject` | Answer a request (reject tells nobody) |
+| `DELETE /friends/requests/:userId` | Cancel my request (its notification is taken back) |
+| `DELETE /friends/:userId` | Remove a friend (the other player is not told) |
+| `GET /notifications` · `POST /notifications/read` | The latest 100 + unread count (D37) · mark all read |
+
+Friends routes are for accounts only (guests get `403 GUEST_NOT_ALLOWED`). Limits (D34): 200 friends, 50 waiting
+sent requests (`TOO_MANY_REQUESTS`), 30 new requests an hour (`RATE_LIMITED`), plus per-IP route limits.
 
 Accounts need the owner's Supabase project — see [`docs/SETUP-ACCOUNTS.md`](../../docs/SETUP-ACCOUNTS.md). Without `SUPABASE_URL`, only guest play is offered.
 
@@ -44,12 +54,18 @@ Connect with `io(url, { auth: { token } })`. Every client message is sent with a
 | `spectate:request {code}`, `spectate:leave` / `spectate:decide {userId, approve}` | anyone / owner |
 | `game:action {seq, action}` — `deal`, `bid {amount}`, `play {cardId}`, `decideTie {decision}` | player on turn / owner |
 | `me:activeRoom` | find the room to return to after an app restart |
+| `room:invite {userId}` | a seated player with an account invites a friend (D36): lobby → to play, match → to watch; once per friend per room per minute |
 
 | Server → client | Contents |
 |---|---|
 | `room:state` | seats, owner, ready/connected/bot-control flags, spectators (pending requests only to the owner) |
 | `game:state` | `{ view, events, timer, serverTime }` — `view` is redacted **per recipient** |
 | `room:closed`, `spectate:result` | room closed/abandoned/kicked; spectator decision |
+| `friend:status {userId, status}` | a friend is now offline / online / lobby / playing / watching (friends only; never a room code, D35) |
+| `friends:changed` | my friends or requests changed — fetch `GET /friends` again |
+| `notify:new` · `notify:removed {id}` · `notify:read` | a new notification (D37) · one taken back (answered/cancelled request) · all read on another device |
+
+Online status counts every connected socket of an account (any screen). Presence, like rooms, lives in memory.
 
 The client never sends a seat: the server takes it from the session. `seq` must match the current match
 sequence, so replays and double-clicks are rejected (`STALE_SEQ` triggers an automatic resync).
@@ -73,7 +89,7 @@ Level Security enabled so Supabase's public API cannot read them (the dealt-hand
 
 ## Deployment notes
 
-- Rooms live **in memory** in a single process: run **one instance** (e.g. Railway/Render). On shutdown,
-  matches still running are recorded as abandoned — deploy when no match is in progress. Multi-instance
-  scaling (sticky sessions + Redis adapter) is a later step.
+- Rooms and online status live **in memory** in a single process: run **one instance** (e.g. Railway/Render).
+  On shutdown, matches still running are recorded as abandoned — deploy when no match is in progress.
+  Multi-instance scaling (sticky sessions + Redis adapter, shared presence) is a later step.
 - Behind a proxy, enable WebSockets and keep idle timeouts above 30 s.

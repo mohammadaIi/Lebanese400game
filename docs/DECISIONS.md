@@ -103,7 +103,7 @@ P1–P3 were answered on 2026-11-30 (→ D12–D15); P7 (sound style) → D16–
 | 2 — Rules engine + tests | **Done** (`packages/engine`, 61 tests). Database & auth design moves to Phase 3/5 together with the server |
 | 3 — Multiplayer backend | **Done** (`packages/shared`, `apps/server`): rooms, invites, guest login, Socket.IO, timers, bot takeover, spectators, Postgres persistence |
 | 4 — 3D table (web) | **Done** (`apps/web`, `assets/`, `tools/audio`): café-terrace 3D table, UNO-style card atlas, camera-anchored hand, animation queue, HUD, lobby & invite links, Arabic/English, sounds & music |
-| 5 — Dashboard & social | **In progress** — 5a accounts & profiles (D29–D33) done, tested end to end against a stand-in for Supabase; goes live once the owner adds the Supabase keys ([SETUP-ACCOUNTS.md](SETUP-ACCOUNTS.md)). **5b friends & notifications (D34–D37) in progress.** Next: 5c rankings, achievements, notification & privacy settings |
+| 5 — Dashboard & social | **In progress** — 5a accounts & profiles (D29–D33) done, tested end to end against a stand-in for Supabase; goes live once the owner adds the Supabase keys ([SETUP-ACCOUNTS.md](SETUP-ACCOUNTS.md)). 5b friends & notifications (D34–D37) done: search, requests, live status, invitations to play or watch, bell and pop-ups — tested end to end with two accounts; live together with accounts. Push notifications to closed apps come with Phase 6 (owner's Firebase / Apple keys). Next: 5c rankings, achievements, notification & privacy settings |
 | 6 — Android / iOS | Not started |
 | 7 — QA | Not started |
 | 8 — Deployment | Not started |

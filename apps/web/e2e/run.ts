@@ -10,7 +10,10 @@
  *  3. Spectator (D7): owner approves; the spectator sees all four hands.
  *  4. Invite link: a second browser joins through /join/CODE and both play.
  *  5. Arabic: right-to-left layout.
- * Screenshots: desktop, phone (Arabic), spectator, lobby.
+ *  6. Accounts (D29–D33), swipe to play, restart (D28), stickers (D26).
+ *  7. Friends & notifications (D34–D37): two accounts — look-alike search, request → pop-up + bell → accept,
+ *     live status without a room code, lobby invitation → Join → seated, silent removal.
+ * Screenshots: desktop, phone (Arabic), spectator, lobby, friends (Arabic phone + English desktop).
  */
 import { type ChildProcess, execSync, spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -606,6 +609,121 @@ async function main(): Promise<void> {
       if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
       for (const p of [a, b, fan]) await p.context().close();
       return `bubbles on both players' screens; spectator got them ${(fanAfter / 1000).toFixed(1)} s later; sounds/stickers: ${lines.join(', ')}`;
+    });
+
+    await check('friends & notifications (D34–D37): look-alike search, request → pop-up + bell → accept, live status without a room code, lobby invite → Join → seated, silent removal', async () => {
+      const digits = String(Date.now()).slice(-6);
+      const nameA = `sami_${digits}`;
+      const nameB = `أمل_${digits}`;
+      const signUp = async (p: Page, email: string, username: string) => {
+        await p.goto(`${BASE}/?e2e=1&fast=1`);
+        await p.getByTestId('mode-signup').click();
+        await p.getByTestId('email-input').fill(email);
+        await p.getByTestId('password-input').fill('long-enough-9');
+        await p.getByTestId('account-submit').click();
+        await p.getByTestId('username-input').waitFor({ timeout: 15_000 });
+        await p.getByTestId('username-input').fill(username);
+        await p.getByTestId('username-save').click();
+        await p.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+      };
+      const waitStatus = (p: Page, username: string, status: string) =>
+        p.waitForFunction(
+          ({ u, s }: { u: string; s: string }) => document.querySelector(`[data-testid="friend-${u}"] [data-testid=friend-status]`)?.getAttribute('data-status') === s,
+          { u: username, s: status },
+          { timeout: 15_000 },
+        );
+      const notesOf = (p: Page): Promise<string[]> =>
+        p.evaluate(async (api: string) => {
+          const s = JSON.parse(localStorage.getItem('l400.session') ?? '{}') as { token?: string };
+          const r = await fetch(`${api}/notifications`, { headers: { authorization: `Bearer ${s.token}` } });
+          return ((await r.json()) as { items: { kind: string }[] }).items.map((n) => n.kind);
+        }, `http://127.0.0.1:${API}`);
+
+      const { page: a, watch: aw } = await newPage(browser, { size: [1100, 760] });
+      const { page: b, watch: bw } = await newPage(browser, { mobile: true, lang: 'ar' });
+      const framesB: string[] = [];
+      b.on('websocket', (ws: Page) => ws.on('framereceived', (f: { payload: unknown }) => framesB.push(String(f.payload))));
+      await signUp(a, `sami_${digits}@example.com`, nameA);
+      await signUp(b, `amal_${digits}@example.com`, nameB);
+      // D37: a new account starts with a welcome notification
+      await a.getByTestId('bell-count').filter({ hasText: '1' }).waitFor({ timeout: 10_000 });
+
+      // 1. A finds B by a look-alike spelling (no hamza, D31) and asks
+      await a.getByTestId('find-friends').click();
+      await a.getByTestId('friend-search').fill(`امل_${digits}`);
+      const rowB = a.getByTestId('search-results').getByTestId(`friend-${nameB}`);
+      await rowB.waitFor({ timeout: 10_000 });
+      await rowB.getByTestId('add-friend').click();
+      await rowB.getByTestId('cancel-request').waitFor({ timeout: 10_000 });
+
+      // 2. B (Arabic phone): a live pop-up and the bell (welcome + request); the list has Accept
+      await b.locator('[data-testid=note-popup][data-kind=friendRequest]').waitFor({ timeout: 10_000 });
+      await b.getByTestId('bell-count').filter({ hasText: '2' }).waitFor({ timeout: 10_000 });
+      await sleep(600); // let the pop-up animation finish before the screenshot
+      await b.screenshot({ path: path.join(OUT, 'friend-request-ar.png') });
+      await b.getByTestId('bell').click();
+      const panel = b.getByTestId('notifications');
+      await panel.locator('[data-kind=friendRequest]').waitFor({ timeout: 10_000 });
+      await sleep(600);
+      await b.screenshot({ path: path.join(OUT, 'notifications-ar.png') });
+      await panel.getByTestId('note-accept').click();
+      // the answered request leaves the list (the list stays open for the next one)
+      await panel.locator('[data-kind=friendRequest]').waitFor({ state: 'detached', timeout: 10_000 });
+      await panel.getByLabel('close').click();
+      // opening the list marked everything read
+      await b.getByTestId('bell-count').waitFor({ state: 'detached', timeout: 10_000 });
+
+      // 3. A hears it was accepted and sees B online
+      await a.locator('[data-testid=note-popup][data-kind=friendAccepted]').waitFor({ timeout: 10_000 });
+      await a.getByTestId('tab-friends').click();
+      await waitStatus(a, nameB, 'online');
+      await a.screenshot({ path: path.join(OUT, 'friends-desktop.png') });
+
+      // 4. A opens a room: B sees "in a room" live — and never the room code (D35)
+      await a.getByTestId('friends-back').click();
+      const code = await createRoom(a);
+      await waitStatus(b, nameA, 'lobby');
+      if (framesB.some((f) => f.includes(code))) throw new Error('the room code reached a friend before any invitation (D35)');
+
+      // 5. A invites B from the lobby (D36); B joins from the pop-up and is seated
+      await a.getByTestId('invite-friends-open').click();
+      const inv = a.getByTestId('invite-friends');
+      await inv.getByTestId(`friend-${nameB}`).getByTestId('invite-friend').click();
+      await inv.getByTestId(`friend-${nameB}`).getByTestId('invite-sent').waitFor({ timeout: 10_000 });
+      await a.screenshot({ path: path.join(OUT, 'invite-friends.png') });
+      const invite = b.locator('[data-testid=note-popup][data-kind=roomInvite]');
+      await invite.waitFor({ timeout: 10_000 });
+      await invite.getByTestId('note-join').click();
+      await b.getByTestId('lobby').waitFor({ timeout: 20_000 });
+      if (!b.url().includes(`/room/${code}`)) throw new Error(`the invitation should seat B in ${code}, got ${b.url()}`);
+      await inv.getByTestId(`friend-${nameB}`).filter({ hasText: 'In this room' }).waitFor({ timeout: 10_000 });
+
+      // 6. B leaves, opens the friends page (Arabic) and removes A — silently (D34)
+      await b.getByTestId('lobby-leave').click();
+      await b.getByTestId('confirm-leave-lobby').click();
+      await b.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+      await b.getByTestId('friends-all').click();
+      await b.getByTestId('friends-page').waitFor();
+      await waitStatus(b, nameA, 'lobby');
+      await b.screenshot({ path: path.join(OUT, 'friends-ar.png') });
+      const before = await notesOf(a);
+      await b.getByTestId(`friend-${nameA}`).getByTestId('remove-friend').click();
+      await b.getByTestId('confirm-remove-friend').click();
+      await b.getByTestId(`friend-${nameA}`).waitFor({ state: 'detached', timeout: 10_000 });
+      // nothing is pushed to A (D34: not told) — A's list is simply right the next time A looks
+      await sleep(1000);
+      if (!(await inv.getByTestId(`friend-${nameB}`).count())) throw new Error('A was told about the removal live (D34: the other player is not told)');
+      await inv.getByLabel('close').click();
+      await a.getByTestId('invite-friends-open').click();
+      await a.getByTestId('invite-friends').getByTestId(`friend-${nameB}`).waitFor({ state: 'detached', timeout: 10_000 });
+      const after = await notesOf(a);
+      if (after.length !== before.length) throw new Error(`removing a friend must be silent, A got: ${after.join(', ')}`);
+      const notesB = await notesOf(b);
+
+      const errs = [...aw.errors, ...bw.errors].filter((e) => !/GPU stall|THREE\.Clock|WebGL/.test(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      for (const p of [a, b]) await p.context().close();
+      return `«امل» found «${nameB}»; request → pop-up + bell 2 → accepted (bell cleared); B online → in a room (no code leaked); invite → Join → seated in ${code}; removal silent; A's notes: ${after.join(', ')}; B's: ${notesB.join(', ')}`;
     });
   } finally {
     await browser.close();

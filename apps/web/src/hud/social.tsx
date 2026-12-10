@@ -90,7 +90,10 @@ function ago(iso: string, lang: string): string {
 
 const ICON: Partial<Record<AppNotification['kind'], string>> = { levelUp: '⭐', welcome: '👋' };
 
-/** One notification: who, what, when — and its buttons (accept, join, watch). */
+/**
+ * One notification: who, what, when — and its buttons (accept, join, watch).
+ * `onDone` runs when a button leaves the page (join / watch); an answered request simply leaves the list.
+ */
 function NoteItem({ n, fresh = false, onDone }: { n: AppNotification; fresh?: boolean; onDone?: () => void }) {
   const { t } = useTranslation();
   const nav = useNavigate();
@@ -110,10 +113,10 @@ function NoteItem({ n, fresh = false, onDone }: { n: AppNotification; fresh?: bo
       text = t('notify.friendRequest', { name });
       actions = (
         <>
-          <button className="btn btn-primary !px-3 !py-1 text-sm" disabled={busy} onClick={() => void run(() => social.accept(n.from.id)).then(onDone)} data-testid="note-accept">
+          <button className="btn btn-primary !px-3 !py-1 text-sm" disabled={busy} onClick={() => void run(() => social.accept(n.from.id))} data-testid="note-accept">
             ✔ {t('friends.accept')}
           </button>
-          <button className="btn btn-ghost !px-3 !py-1 text-sm" disabled={busy} onClick={() => void run(() => social.reject(n.from.id)).then(onDone)} aria-label={t('friends.reject')} data-testid="note-reject">
+          <button className="btn btn-ghost !px-3 !py-1 text-sm" disabled={busy} onClick={() => void run(() => social.reject(n.from.id))} aria-label={t('friends.reject')} data-testid="note-reject">
             ✕
           </button>
         </>
@@ -179,6 +182,7 @@ function NotificationsPanel({ onClose }: { onClose: () => void }) {
   const notes = useSocial((s) => s.notes);
   const [fresh, setFresh] = useState<Set<string> | null>(null);
   useEffect(() => {
+    useSocial.setState({ popups: [] }); // they are all in the list now
     void social.loadNotes().then(() => {
       setFresh(new Set(useSocial.getState().notes.filter((n) => !n.read).map((n) => n.id)));
       void social.markRead();
@@ -225,13 +229,13 @@ export function Bell() {
   );
 }
 
-/** Live pop-ups for notifications that just arrived (invitations stay a little longer). */
+/** Live pop-ups for notifications that just arrived (invitations stay a little longer): under the bell. */
 export function NotePopups() {
   const popups = useSocial((s) => s.popups);
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-14 z-[60] flex flex-col items-center gap-2 px-3">
+    <div className="pointer-events-none fixed inset-x-0 top-16 z-[60] flex flex-col items-center gap-2 px-3 sm:items-end sm:px-5" aria-live="polite">
       {popups.map((n) => (
-        <div key={n.id} className="panel pop pointer-events-auto w-full max-w-sm bg-night-900/95 p-3 shadow-xl" data-testid="note-popup" data-kind={n.kind}>
+        <div key={n.id} className="panel pop pointer-events-auto w-full max-w-sm !bg-night-800/95 p-3 shadow-2xl ring-1 ring-gold/40" data-testid="note-popup" data-kind={n.kind}>
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
               <NoteItem n={n} onDone={() => social.dismiss(n.id)} />

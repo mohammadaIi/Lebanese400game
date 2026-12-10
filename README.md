@@ -22,6 +22,16 @@ stats and recent matches, and a public profile with the player's photo or charac
 |---|---|---|
 | ![Sign in](docs/screenshots/account-signin.jpg) | ![Dashboard](docs/screenshots/account-dashboard.jpg) | ![Profile, Arabic](docs/screenshots/account-profile-ar.jpg) |
 
+Friends and notifications (Phase 5b, D34–D37): find players by username, friend requests, live status for
+friends (online, in a room, in a match, watching — never the room code), invitations to play or to watch,
+and a bell with live pop-ups:
+
+| Request pop-up (Arabic) | Notifications (Arabic) | Friends (Arabic) |
+|---|---|---|
+| ![Friend request pop-up](docs/screenshots/friends-request-ar.jpg) | ![Notifications](docs/screenshots/friends-notifications-ar.jpg) | ![Friends page](docs/screenshots/friends-list-ar.jpg) |
+
+![Inviting a friend from the lobby](docs/screenshots/friends-invite.jpg)
+
 ## Repository layout
 
 ```
