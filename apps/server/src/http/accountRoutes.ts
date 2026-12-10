@@ -13,12 +13,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   checkUsername,
   DisplayNameSchema,
-  levelFor,
   type Me,
   PHOTO_MAX_BYTES,
   PHOTO_TYPES,
   type PublicProfile,
-  type PublicUser,
   type SessionResponse,
   SessionRequestSchema,
   UpdateMeSchema,
@@ -28,25 +26,18 @@ import {
 import type { SupabaseAdmin, SupabaseVerifier } from '../auth/supabase';
 import type { AuthUser, TokenService } from '../auth/tokens';
 import type { AccountRecord, Store } from '../db/repository';
+import type { SocialHub } from '../social/SocialHub';
 import { HttpError } from './errors';
+import { callerOf } from './session';
+import { publicUser } from './views';
 
 export interface AccountDeps {
   tokens: TokenService;
   verifier: SupabaseVerifier;
   admin: SupabaseAdmin | null;
   repo: Store;
-}
-
-export function publicUser(u: AccountRecord): PublicUser {
-  return {
-    id: u.id,
-    username: u.username,
-    displayName: u.username ?? u.displayName,
-    avatar: u.avatar,
-    xp: u.xp,
-    level: levelFor(u.xp).level,
-    isGuest: u.isGuest,
-  };
+  /** Phase 5b: welcome notification, friends told about new names, pictures and deleted accounts. */
+  social?: Pick<SocialHub, 'accountCreated' | 'profileChanged' | 'relatedTo' | 'accountDeleted'>;
 }
 
 function me(u: AccountRecord, email: string | null = null): Me {
@@ -62,19 +53,11 @@ export function sniffImage(b: Buffer): (typeof PHOTO_TYPES)[number] | null {
 }
 
 export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps): void {
-  const { tokens, verifier, admin, repo } = deps;
+  const { tokens, verifier, admin, repo, social } = deps;
 
   app.addContentTypeParser([...PHOTO_TYPES], { parseAs: 'buffer', bodyLimit: 256 * 1024 }, (_req, body, done) => done(null, body));
 
-  async function caller(req: FastifyRequest): Promise<AuthUser> {
-    const h = req.headers.authorization;
-    if (!h || !h.startsWith('Bearer ')) throw new HttpError(401, 'UNAUTHENTICATED', 'Sign in first');
-    try {
-      return await tokens.verify(h.slice(7));
-    } catch {
-      throw new HttpError(401, 'UNAUTHENTICATED', 'Session expired — sign in again');
-    }
-  }
+  const caller = (req: FastifyRequest): Promise<AuthUser> => callerOf(tokens, req);
 
   /** The caller's record; a guest whose login was never stored gets one now. */
   async function record(u: AuthUser): Promise<AccountRecord> {
@@ -101,12 +84,16 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps): 
     let u = await repo.findByAuthId(identity.authId);
     if (!u && body.data.guestToken) {
       const guest = await tokens.verify(body.data.guestToken).catch(() => null);
-      if (guest?.isGuest && (await repo.linkGuest(guest.id, identity.authId))) u = await repo.getUser(guest.id);
+      if (guest?.isGuest && (await repo.linkGuest(guest.id, identity.authId))) {
+        u = await repo.getUser(guest.id);
+        if (u) social?.accountCreated(u.id, true); // D37 welcome: the guest's progress came along
+      }
     }
     if (!u) {
       const raw = identity.name ?? identity.email?.split('@')[0] ?? '';
       const named = DisplayNameSchema.safeParse(raw.slice(0, 20));
       u = await repo.createAccount({ id: randomUUID(), authId: identity.authId, displayName: named.success ? named.data : 'Player' });
+      social?.accountCreated(u.id, false);
     }
     return { token: await issue(u), user: me(u, identity.email), needsUsername: !u.username };
   });
@@ -139,6 +126,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps): 
     }
     if (body.data.avatar !== undefined) await repo.setAvatar(u.id, body.data.avatar);
     const fresh = (await repo.getUser(u.id)) as AccountRecord;
+    if (!fresh.isGuest) void social?.profileChanged(u.id); // friends' lists show the new name or picture
     return { token: await issue(fresh), user: me(fresh) };
   });
 
@@ -153,6 +141,7 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps): 
     const version = await repo.savePhoto(u.id, type, body);
     await repo.setAvatar(u.id, `photo:${version}`);
     const fresh = (await repo.getUser(u.id)) as AccountRecord;
+    void social?.profileChanged(u.id);
     return { token: await issue(fresh), user: me(fresh) };
   });
 
@@ -173,7 +162,9 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps): 
   app.delete('/me', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req, reply) => {
     const u = await record(await caller(req));
     if (u.isGuest) throw new HttpError(403, 'GUEST_NOT_ALLOWED', 'Guests have no account to delete');
+    const related = social ? await social.relatedTo(u.id) : [];
     await repo.deleteAccount(u.id);
+    social?.accountDeleted(u.id, related);
     if (admin && u.authId) {
       try {
         await admin.deleteUser(u.authId);

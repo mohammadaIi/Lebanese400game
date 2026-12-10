@@ -1,19 +1,24 @@
 import type { MatchResult, RoundResult, Seat } from '@l400/engine';
-import type { MatchSummary, PlayerRef, PlayerStats } from '@l400/shared';
-import { and, desc, eq, inArray, isNotNull, lt, sql } from 'drizzle-orm';
+import type { MatchSummary, NotificationKind, PlayerRef, PlayerStats } from '@l400/shared';
+import { and, desc, eq, inArray, isNotNull, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import {
   type AccountRecord,
+  bySearchRank,
   DELETED_NAME,
   emptyStats,
   type FinishedMatchRecord,
+  type FriendRecord,
   finishStats,
   type NewMatchRecord,
   outcomeOf,
+  type RequestRecord,
   type Store,
   type StoredEvent,
+  type StoredNotification,
   type StoredPhoto,
   type UserRecord,
+  type XpAward,
   xpAwards,
 } from './repository';
 import * as schema from './schema';
@@ -113,9 +118,9 @@ export class DrizzleMatchRepository implements Store {
       .where(and(eq(schema.matchPlayers.matchId, matchId), eq(schema.matchPlayers.seat, seat)));
   }
 
-  async finishMatch(matchId: string, data: FinishedMatchRecord): Promise<void> {
+  async finishMatch(matchId: string, data: FinishedMatchRecord): Promise<XpAward[]> {
     const r = data.result;
-    await this.db.transaction(async (tx) => {
+    return this.db.transaction(async (tx) => {
       await tx
         .update(schema.matches)
         .set({
@@ -144,16 +149,20 @@ export class DrizzleMatchRepository implements Store {
       const rows = await tx.select().from(schema.matchPlayers).where(eq(schema.matchPlayers.matchId, matchId));
       const players = rows.map((p) => ({ seat: p.seat as Seat, userId: p.userId, isBot: p.isBot, team: p.team as 0 | 1 }));
       const leftAt = Object.fromEntries(rows.map((p) => [p.seat, p.leftAt])) as Partial<Record<Seat, Date | null>>;
+      const out: XpAward[] = [];
       for (const a of xpAwards(data, players, leftAt)) {
         await tx
           .update(schema.matchPlayers)
           .set({ xpEarned: a.xp })
           .where(and(eq(schema.matchPlayers.matchId, matchId), eq(schema.matchPlayers.seat, a.seat)));
-        await tx
+        const [u] = await tx
           .update(schema.users)
           .set({ xp: sql`${schema.users.xp} + ${a.xp}` })
-          .where(eq(schema.users.id, a.userId));
+          .where(eq(schema.users.id, a.userId))
+          .returning({ xp: schema.users.xp });
+        if (u) out.push({ ...a, before: u.xp - a.xp, after: u.xp });
       }
+      return out;
     });
   }
 
@@ -241,6 +250,10 @@ export class DrizzleMatchRepository implements Store {
         .set({ authId: null, username: null, usernameKey: null, avatar: null, displayName: DELETED_NAME, isGuest: true, deletedAt: new Date(), updatedAt: new Date() })
         .where(eq(schema.users.id, id));
       await tx.update(schema.matchPlayers).set({ displayName: DELETED_NAME }).where(eq(schema.matchPlayers.userId, id));
+      // D34/D37: no friends, requests or notifications survive the account
+      await tx.delete(schema.friendships).where(or(eq(schema.friendships.userId, id), eq(schema.friendships.friendId, id)));
+      await tx.delete(schema.friendRequests).where(or(eq(schema.friendRequests.fromId, id), eq(schema.friendRequests.toId, id)));
+      await tx.delete(schema.notifications).where(or(eq(schema.notifications.userId, id), eq(schema.notifications.subjectId, id)));
     });
   }
 
@@ -324,6 +337,161 @@ export class DrizzleMatchRepository implements Store {
         opponents: seats.filter((o) => o.mp.team !== team).sort((a, b) => a.mp.seat - b.mp.seat).map(ref),
       };
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // Friends and notifications (Phase 5b, D34–D37)
+  // -------------------------------------------------------------------------
+
+  async searchAccounts(prefix: string, exceptId: string, limit: number): Promise<AccountRecord[]> {
+    // the prefix is a search form (letters, digits, `_`); `_` must not act as a LIKE wildcard
+    const pattern = `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const rows = await this.db
+      .select()
+      .from(schema.users)
+      .where(and(like(schema.users.usernameKey, pattern), isNull(schema.users.deletedAt), eq(schema.users.isGuest, false), ne(schema.users.id, exceptId)))
+      .orderBy(sql`(${schema.users.usernameKey} = ${prefix}) desc`, sql`length(${schema.users.usernameKey})`, schema.users.usernameKey)
+      .limit(limit);
+    // the database's collation may order names differently: settle the order here
+    return rows
+      .map((u) => ({ key: u.usernameKey as string, u: account(u) }))
+      .sort(bySearchRank(prefix))
+      .map((r) => r.u);
+  }
+
+  async getUsers(ids: readonly string[]): Promise<AccountRecord[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.db.select().from(schema.users).where(inArray(schema.users.id, [...ids]));
+    return rows.map(account);
+  }
+
+  async friendIds(userId: string): Promise<string[]> {
+    const rows = await this.db.select({ id: schema.friendships.friendId }).from(schema.friendships).where(eq(schema.friendships.userId, userId));
+    return rows.map((r) => r.id);
+  }
+
+  async friends(userId: string): Promise<FriendRecord[]> {
+    const rows = await this.db
+      .select({ u: schema.users, since: schema.friendships.createdAt })
+      .from(schema.friendships)
+      .innerJoin(schema.users, eq(schema.users.id, schema.friendships.friendId))
+      .where(and(eq(schema.friendships.userId, userId), isNull(schema.users.deletedAt)));
+    return rows.map((r) => ({ user: account(r.u), since: r.since }));
+  }
+
+  async areFriends(a: string, b: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: schema.friendships.friendId })
+      .from(schema.friendships)
+      .where(and(eq(schema.friendships.userId, a), eq(schema.friendships.friendId, b)));
+    return !!row;
+  }
+
+  private async requestList(mine: 'to' | 'from', userId: string): Promise<RequestRecord[]> {
+    const fr = schema.friendRequests;
+    const rows = await this.db
+      .select({ u: schema.users, at: fr.createdAt })
+      .from(fr)
+      .innerJoin(schema.users, eq(schema.users.id, mine === 'to' ? fr.fromId : fr.toId))
+      .where(and(eq(mine === 'to' ? fr.toId : fr.fromId, userId), isNull(schema.users.deletedAt)));
+    return rows.map((r) => ({ user: account(r.u), at: r.at }));
+  }
+
+  incomingRequests(userId: string): Promise<RequestRecord[]> {
+    return this.requestList('to', userId);
+  }
+
+  outgoingRequests(userId: string): Promise<RequestRecord[]> {
+    return this.requestList('from', userId);
+  }
+
+  async hasRequest(fromId: string, toId: string): Promise<boolean> {
+    const fr = schema.friendRequests;
+    const [row] = await this.db.select({ id: fr.fromId }).from(fr).where(and(eq(fr.fromId, fromId), eq(fr.toId, toId)));
+    return !!row;
+  }
+
+  async addRequest(fromId: string, toId: string, at: Date): Promise<boolean> {
+    const rows = await this.db.insert(schema.friendRequests).values({ fromId, toId, createdAt: at }).onConflictDoNothing().returning({ id: schema.friendRequests.fromId });
+    return rows.length === 1;
+  }
+
+  async removeRequest(fromId: string, toId: string): Promise<boolean> {
+    const fr = schema.friendRequests;
+    const rows = await this.db
+      .delete(fr)
+      .where(and(eq(fr.fromId, fromId), eq(fr.toId, toId)))
+      .returning({ id: fr.fromId });
+    return rows.length === 1;
+  }
+
+  async acceptRequest(fromId: string, toId: string, at: Date): Promise<boolean> {
+    const fr = schema.friendRequests;
+    return this.db.transaction(async (tx) => {
+      const gone = await tx
+        .delete(fr)
+        .where(and(eq(fr.fromId, fromId), eq(fr.toId, toId)))
+        .returning({ id: fr.fromId });
+      if (gone.length === 0) return false;
+      await tx.delete(fr).where(and(eq(fr.fromId, toId), eq(fr.toId, fromId)));
+      await tx
+        .insert(schema.friendships)
+        .values([
+          { userId: fromId, friendId: toId, createdAt: at },
+          { userId: toId, friendId: fromId, createdAt: at },
+        ])
+        .onConflictDoNothing();
+      return true;
+    });
+  }
+
+  async removeFriend(a: string, b: string): Promise<boolean> {
+    const f = schema.friendships;
+    const rows = await this.db
+      .delete(f)
+      .where(or(and(eq(f.userId, a), eq(f.friendId, b)), and(eq(f.userId, b), eq(f.friendId, a))))
+      .returning({ id: f.userId });
+    return rows.length > 0;
+  }
+
+  async addNotification(n: Omit<StoredNotification, 'readAt'>, keep: number): Promise<void> {
+    const t = schema.notifications;
+    await this.db.transaction(async (tx) => {
+      await tx.insert(t).values({ id: n.id, userId: n.userId, kind: n.kind, subjectId: n.subjectId, data: n.data, createdAt: n.createdAt });
+      const older = tx.select({ id: t.id }).from(t).where(eq(t.userId, n.userId)).orderBy(desc(t.createdAt), desc(t.id)).offset(keep);
+      await tx.delete(t).where(and(eq(t.userId, n.userId), inArray(t.id, older)));
+    });
+  }
+
+  async notifications(userId: string, limit: number): Promise<StoredNotification[]> {
+    const t = schema.notifications;
+    const rows = await this.db.select().from(t).where(eq(t.userId, userId)).orderBy(desc(t.createdAt), desc(t.id)).limit(limit);
+    return rows.map((r) => ({
+      id: r.id,
+      userId: r.userId,
+      kind: r.kind as NotificationKind,
+      subjectId: r.subjectId,
+      data: r.data as Record<string, unknown>,
+      createdAt: r.createdAt,
+      readAt: r.readAt,
+    }));
+  }
+
+  async removeNotifications(userId: string, kind: NotificationKind, subjectId: string): Promise<string[]> {
+    const t = schema.notifications;
+    const rows = await this.db
+      .delete(t)
+      .where(and(eq(t.userId, userId), eq(t.kind, kind), eq(t.subjectId, subjectId)))
+      .returning({ id: t.id });
+    return rows.map((r) => r.id);
+  }
+
+  async markNotificationsRead(userId: string, at: Date): Promise<void> {
+    const t = schema.notifications;
+    await this.db
+      .update(t)
+      .set({ readAt: at })
+      .where(and(eq(t.userId, userId), isNull(t.readAt)));
   }
 }
 

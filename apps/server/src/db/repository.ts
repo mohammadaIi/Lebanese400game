@@ -3,7 +3,7 @@
  * room); a failing database never stops a live match.
  */
 import type { GameEvent, MatchResult, RoundResult, Seat } from '@l400/engine';
-import { matchXp, type MatchOutcome, type MatchSummary, type PlayerRef, type PlayerStats } from '@l400/shared';
+import { matchXp, type MatchOutcome, type MatchSummary, type NotificationKind, type PlayerRef, type PlayerStats } from '@l400/shared';
 
 export interface UserRecord {
   id: string;
@@ -62,7 +62,17 @@ export interface MatchRepository {
   appendEvents(matchId: string, events: StoredEvent[]): Promise<void>;
   saveRound(matchId: string, round: RoundResult): Promise<void>;
   markPlayerLeft(matchId: string, seat: Seat, at: Date): Promise<void>;
-  finishMatch(matchId: string, data: FinishedMatchRecord): Promise<void>;
+  /** Records the end of a match and returns the XP each human earned (D33; empty unless completed). */
+  finishMatch(matchId: string, data: FinishedMatchRecord): Promise<XpAward[]>;
+}
+
+/** XP a player earned from a match, with their total before and after (for level-ups, D37). */
+export interface XpAward {
+  seat: Seat;
+  userId: string;
+  xp: number;
+  before: number;
+  after: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -108,8 +118,66 @@ export interface AccountRepository {
   history(userId: string, opts: { before?: Date; limit: number }): Promise<MatchSummary[]>;
 }
 
+// ---------------------------------------------------------------------------
+// Friends and notifications (Phase 5b, D34–D37)
+// ---------------------------------------------------------------------------
+
+export interface FriendRecord {
+  user: AccountRecord;
+  since: Date;
+}
+
+export interface RequestRecord {
+  user: AccountRecord;
+  at: Date;
+}
+
+export interface StoredNotification {
+  id: string;
+  userId: string;
+  kind: NotificationKind;
+  /** The other player it is about (who asked, accepted or invited). */
+  subjectId: string | null;
+  data: Record<string, unknown>;
+  createdAt: Date;
+  readAt: Date | null;
+}
+
+export interface SocialRepository {
+  /** Accounts whose username starts with `prefix` (a search form, D34) — not deleted, not `exceptId`; exact match first, then shorter names. */
+  searchAccounts(prefix: string, exceptId: string, limit: number): Promise<AccountRecord[]>;
+  getUsers(ids: readonly string[]): Promise<AccountRecord[]>;
+  friendIds(userId: string): Promise<string[]>;
+  friends(userId: string): Promise<FriendRecord[]>;
+  areFriends(a: string, b: string): Promise<boolean>;
+  incomingRequests(userId: string): Promise<RequestRecord[]>;
+  outgoingRequests(userId: string): Promise<RequestRecord[]>;
+  hasRequest(fromId: string, toId: string): Promise<boolean>;
+  /** False when it was already there. */
+  addRequest(fromId: string, toId: string, at: Date): Promise<boolean>;
+  /** False when there was none. */
+  removeRequest(fromId: string, toId: string): Promise<boolean>;
+  /** The request from → to becomes a friendship (a request back is dropped too); false when there was no such request. */
+  acceptRequest(fromId: string, toId: string, at: Date): Promise<boolean>;
+  /** False when they were not friends. */
+  removeFriend(a: string, b: string): Promise<boolean>;
+  /** Stores a notification and drops this player's oldest beyond `keep`. */
+  addNotification(n: Omit<StoredNotification, 'readAt'>, keep: number): Promise<void>;
+  /** Newest first. */
+  notifications(userId: string, limit: number): Promise<StoredNotification[]>;
+  /** Removes this player's notifications of a kind about another player; returns their ids. */
+  removeNotifications(userId: string, kind: NotificationKind, subjectId: string): Promise<string[]>;
+  markNotificationsRead(userId: string, at: Date): Promise<void>;
+}
+
 /** Everything the game server stores. */
-export type Store = MatchRepository & AccountRepository;
+export type Store = MatchRepository & AccountRepository & SocialRepository;
+
+/** Search results order (D34): the exact name first, then shorter names, then alphabetical. */
+export function bySearchRank(prefix: string) {
+  return (a: { key: string }, b: { key: string }) =>
+    Number(b.key === prefix) - Number(a.key === prefix) || a.key.length - b.key.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+}
 
 export const DELETED_NAME = 'Deleted player';
 
@@ -210,6 +278,10 @@ export class MemoryMatchRepository implements Store {
     this.usernameKeys.delete(id);
     this.photos.delete(id);
     for (const m of this.matches.values()) for (const p of m.players) if (p.userId === id) p.displayName = DELETED_NAME;
+    // D34/D37: no friends, requests or notifications survive the account
+    for (const [k, f] of this.friendships) if (f.userId === id || f.friendId === id) this.friendships.delete(k);
+    for (const [k, r] of this.requests) if (r.fromId === id || r.toId === id) this.requests.delete(k);
+    this.notes = this.notes.filter((n) => n.userId !== id && n.subjectId !== id);
   }
 
   private completedFor(userId: string) {
@@ -299,14 +371,135 @@ export class MemoryMatchRepository implements Store {
     this.require(matchId).leftAt[seat] = at;
   }
 
-  async finishMatch(matchId: string, data: FinishedMatchRecord): Promise<void> {
+  async finishMatch(matchId: string, data: FinishedMatchRecord): Promise<XpAward[]> {
     const m = this.require(matchId);
     m.finished = data;
+    const out: XpAward[] = [];
     for (const a of xpAwards(data, m.players, m.leftAt)) {
       m.xp[a.seat] = a.xp;
       const u = this.users.get(a.userId);
-      if (u) u.xp += a.xp;
+      if (!u) continue;
+      const before = u.xp;
+      u.xp += a.xp;
+      out.push({ ...a, before, after: u.xp });
     }
+    return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // Friends and notifications (Phase 5b)
+  // -------------------------------------------------------------------------
+
+  readonly friendships = new Map<string, { userId: string; friendId: string; since: Date }>();
+  readonly requests = new Map<string, { fromId: string; toId: string; at: Date }>();
+  notes: StoredNotification[] = [];
+
+  async searchAccounts(prefix: string, exceptId: string, limit: number): Promise<AccountRecord[]> {
+    const found: { key: string; u: AccountRecord }[] = [];
+    for (const [id, key] of this.usernameKeys) {
+      const u = this.users.get(id);
+      if (u && !u.deleted && !u.isGuest && id !== exceptId && key.startsWith(prefix)) found.push({ key, u: { ...u } });
+    }
+    return found
+      .sort(bySearchRank(prefix))
+      .slice(0, limit)
+      .map((f) => f.u);
+  }
+
+  async getUsers(ids: readonly string[]): Promise<AccountRecord[]> {
+    return ids.flatMap((id) => {
+      const u = this.users.get(id);
+      return u ? [{ ...u }] : [];
+    });
+  }
+
+  async friendIds(userId: string): Promise<string[]> {
+    return [...this.friendships.values()].filter((f) => f.userId === userId).map((f) => f.friendId);
+  }
+
+  async friends(userId: string): Promise<FriendRecord[]> {
+    return [...this.friendships.values()]
+      .filter((f) => f.userId === userId)
+      .flatMap((f) => {
+        const u = this.users.get(f.friendId);
+        return u && !u.deleted ? [{ user: { ...u }, since: f.since }] : [];
+      });
+  }
+
+  async areFriends(a: string, b: string): Promise<boolean> {
+    return this.friendships.has(`${a}:${b}`);
+  }
+
+  private requestList(match: (r: { fromId: string; toId: string }) => string | null): RequestRecord[] {
+    return [...this.requests.values()].flatMap((r) => {
+      const other = match(r);
+      const u = other ? this.users.get(other) : undefined;
+      return u && !u.deleted ? [{ user: { ...u }, at: r.at }] : [];
+    });
+  }
+
+  async incomingRequests(userId: string): Promise<RequestRecord[]> {
+    return this.requestList((r) => (r.toId === userId ? r.fromId : null));
+  }
+
+  async outgoingRequests(userId: string): Promise<RequestRecord[]> {
+    return this.requestList((r) => (r.fromId === userId ? r.toId : null));
+  }
+
+  async hasRequest(fromId: string, toId: string): Promise<boolean> {
+    return this.requests.has(`${fromId}:${toId}`);
+  }
+
+  async addRequest(fromId: string, toId: string, at: Date): Promise<boolean> {
+    const k = `${fromId}:${toId}`;
+    if (this.requests.has(k)) return false;
+    this.requests.set(k, { fromId, toId, at });
+    return true;
+  }
+
+  async removeRequest(fromId: string, toId: string): Promise<boolean> {
+    return this.requests.delete(`${fromId}:${toId}`);
+  }
+
+  async acceptRequest(fromId: string, toId: string, at: Date): Promise<boolean> {
+    if (!this.requests.delete(`${fromId}:${toId}`)) return false;
+    this.requests.delete(`${toId}:${fromId}`);
+    if (!this.friendships.has(`${fromId}:${toId}`)) {
+      this.friendships.set(`${fromId}:${toId}`, { userId: fromId, friendId: toId, since: at });
+      this.friendships.set(`${toId}:${fromId}`, { userId: toId, friendId: fromId, since: at });
+    }
+    return true;
+  }
+
+  async removeFriend(a: string, b: string): Promise<boolean> {
+    const had = this.friendships.delete(`${a}:${b}`);
+    return this.friendships.delete(`${b}:${a}`) || had;
+  }
+
+  async addNotification(n: Omit<StoredNotification, 'readAt'>, keep: number): Promise<void> {
+    this.notes.push({ ...n, data: structuredClone(n.data), readAt: null });
+    const mine = this.notes.filter((x) => x.userId === n.userId).reverse().sort(newestFirst);
+    const drop = new Set(mine.slice(keep).map((x) => x.id));
+    if (drop.size) this.notes = this.notes.filter((x) => !drop.has(x.id));
+  }
+
+  async notifications(userId: string, limit: number): Promise<StoredNotification[]> {
+    return this.notes
+      .filter((n) => n.userId === userId)
+      .reverse() // stable sort: of two made in the same millisecond, the later one stays first
+      .sort(newestFirst)
+      .slice(0, limit)
+      .map((n) => ({ ...n, data: structuredClone(n.data) }));
+  }
+
+  async removeNotifications(userId: string, kind: NotificationKind, subjectId: string): Promise<string[]> {
+    const gone = this.notes.filter((n) => n.userId === userId && n.kind === kind && n.subjectId === subjectId).map((n) => n.id);
+    if (gone.length) this.notes = this.notes.filter((n) => !gone.includes(n.id));
+    return gone;
+  }
+
+  async markNotificationsRead(userId: string, at: Date): Promise<void> {
+    for (const n of this.notes) if (n.userId === userId && !n.readAt) n.readAt = at;
   }
 
   private require(matchId: string) {
@@ -314,6 +507,11 @@ export class MemoryMatchRepository implements Store {
     if (!m) throw new Error(`Unknown match ${matchId}`);
     return m;
   }
+}
+
+/** Newest first. */
+function newestFirst(a: StoredNotification, b: StoredNotification): number {
+  return b.createdAt.getTime() - a.createdAt.getTime();
 }
 
 /** D33: XP for each human of a completed match (nothing for abandoned or restarted ones). */

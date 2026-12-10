@@ -13,6 +13,7 @@
  */
 import { z } from 'zod';
 import type { ExpectedActor, MatchView, Seat, ViewEvent } from '@l400/engine';
+import type { AppNotification, PresenceStatus } from './social';
 import { STICKER_IDS, type StickerId } from './stickers';
 
 // ---------------------------------------------------------------------------
@@ -84,6 +85,8 @@ export const C2S = {
   'game:sticker': z.object({ stickerId: z.enum(STICKER_IDS) }).strict(),
   /** Returns the room the user is still seated in, if any (for reconnecting after an app restart). */
   'me:activeRoom': empty,
+  /** D36 — a seated player invites a friend: to play (lobby) or to watch (match). */
+  'room:invite': z.object({ userId: UserIdSchema }).strict(),
 } as const;
 
 export type C2SEvent = keyof typeof C2S;
@@ -141,6 +144,11 @@ export const ERROR_CODES = [
   'GUEST_NOT_ALLOWED',
   'PHOTO_INVALID',
   'NOT_FOUND',
+  // friends & invitations (Phase 5b)
+  'NOT_FRIENDS',
+  'FRIENDS_FULL',
+  'TOO_MANY_REQUESTS',
+  'ALREADY_IN_ROOM',
   // engine (see @l400/engine ErrorCode)
   'WRONG_PHASE',
   'NOT_YOUR_TURN',
@@ -248,6 +256,16 @@ export interface S2CEvents {
   'spectate:result': (info: { code: string; approved: boolean }) => void;
   /** D26 — a player sent a sticker (spectators receive it with their delay). */
   'room:sticker': (info: { seat: Seat; stickerId: StickerId }) => void;
+  /** D35 — a friend's status changed (friends only; never a room code). */
+  'friend:status': (info: { userId: string; status: PresenceStatus }) => void;
+  /** D34 — my friends or requests changed: fetch GET /friends again. */
+  'friends:changed': () => void;
+  /** D37 — a new notification (also kept in GET /notifications). */
+  'notify:new': (notification: AppNotification) => void;
+  /** D37 — a notification is no longer valid (the request was answered or cancelled). */
+  'notify:removed': (info: { id: string }) => void;
+  /** D37 — the list was opened on another device: everything is read. */
+  'notify:read': () => void;
 }
 
 // ---------------------------------------------------------------------------

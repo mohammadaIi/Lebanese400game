@@ -7,6 +7,8 @@
  * - Outgoing game data is computed PER USER from the room (`gameSnapshotFor`):
  *   players get their own hand only, approved spectators get all hands.
  *   The raw match state is never sent.
+ * - Every connected socket counts as "online" for friends (D35, `SocialHub`),
+ *   whatever screen it is on.
  */
 import type { Server, Socket } from 'socket.io';
 import { type Ack, type C2SEvent, type C2SParsed, parseC2S, type S2CEvents } from '@l400/shared';
@@ -14,6 +16,7 @@ import type { AuthUser, TokenService } from '../auth/tokens';
 import { RoomError } from '../rooms/errors';
 import type { Logger, Room, RoomChange } from '../rooms/Room';
 import type { RoomManager } from '../rooms/RoomManager';
+import type { SocialHub } from '../social/SocialHub';
 import { Presence, TokenBucket } from './presence';
 
 interface SocketData {
@@ -36,6 +39,7 @@ export class Realtime {
     private readonly io: Server,
     private readonly tokens: TokenService,
     private readonly log: Logger,
+    private readonly social: SocialHub | null = null,
     private readonly opts: RealtimeOptions = {},
   ) {}
 
@@ -60,6 +64,7 @@ export class Realtime {
 
   onRoomChange = (room: Room, change: RoomChange): void => {
     const code = room.code;
+    if (change.type === 'room') this.social?.roomChanged(room); // friends see lobby / playing / watching (D35)
     switch (change.type) {
       case 'room':
         for (const [userId, sockets] of this.presence.users(code)) {
@@ -129,6 +134,7 @@ export class Realtime {
 
   private onConnection(socket: AppSocket): void {
     const user = socket.data.user;
+    this.social?.connected(socket, user);
     const rl = this.opts.rateLimit ?? { capacity: 20, perSecond: 10 };
     const bucket = new TokenBucket(rl.capacity, rl.perSecond);
 
@@ -224,7 +230,14 @@ export class Realtime {
       return room ? { code: room.code, status: room.status } : null;
     });
 
+    // D36 — invite a friend to the room I am seated in: to play (lobby) or to watch (match)
+    on('room:invite', ({ userId }) => {
+      if (!this.social) throw new RoomError('INTERNAL', 'Invitations are not available');
+      return this.social.invite(user, userId);
+    });
+
     socket.on('disconnect', () => {
+      this.social?.disconnected(socket, user.id);
       const code = socket.data.roomCode;
       if (!code) return;
       socket.data.roomCode = null;

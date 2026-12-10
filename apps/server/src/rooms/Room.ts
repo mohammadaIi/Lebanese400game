@@ -30,6 +30,7 @@ import {
   expectedActor,
   type GameEvent,
   legalCardsFor,
+  type MatchResult,
   type MatchState,
   nextSeat,
   playerView,
@@ -51,7 +52,7 @@ import type {
   TurnTimer,
   YourRole,
 } from '@l400/shared';
-import type { MatchRepository } from '../db/repository';
+import type { MatchRepository, XpAward } from '../db/repository';
 import type { Clock, TimerHandle } from './clock';
 import { RoomError } from './errors';
 import type { Timing } from './timing';
@@ -119,6 +120,19 @@ export interface Logger {
   error(obj: unknown, msg?: string): void;
 }
 
+/** A match was saved (completed, abandoned or restarted) — for notifications (D37). */
+export interface MatchRecorded {
+  matchId: string;
+  status: 'completed' | 'abandoned' | 'restarted';
+  result: MatchResult | null;
+  /** Points of team 0 (seats 0 + 2) and team 1 (seats 1 + 3). */
+  teamScores: [number, number];
+  /** Humans at the table; `absent` = not there when it ended (left, or disconnected). */
+  humans: { userId: string; seat: Seat; team: 0 | 1; left: boolean; absent: boolean }[];
+  /** XP earned (empty unless completed), with totals before and after. */
+  awards: XpAward[];
+}
+
 export interface RoomDeps {
   clock: Clock;
   /** Cryptographically secure in production (shuffling). */
@@ -130,6 +144,8 @@ export interface RoomDeps {
   newId: () => string;
   publicWebUrl: string;
   onChange: (room: Room, change: RoomChange) => void;
+  /** Called once the end of a match is saved (after its XP is awarded). */
+  onMatchRecorded?: (info: MatchRecorded) => void;
   log?: Logger;
   /** DEV/TEST ONLY (e.g. a lower target for quick end-to-end runs). Production leaves this unset → 41. */
   matchConfig?: Partial<MatchConfig>;
@@ -1026,10 +1042,14 @@ export class Room {
   // Persistence (ordered, failure-tolerant)
   // -------------------------------------------------------------------------
 
-  private persist(op: () => Promise<void>): void {
-    this.persistChain = this.persistChain.then(op).catch((err) => {
-      this.deps.log?.error({ err, room: this.code, matchId: this.matchId }, 'persistence failed');
-    });
+  private persist(op: () => Promise<unknown>): void {
+    this.persistChain = this.persistChain
+      .then(async () => {
+        await op();
+      })
+      .catch((err) => {
+        this.deps.log?.error({ err, room: this.code, matchId: this.matchId }, 'persistence failed');
+      });
   }
 
   /** Resolves when all queued writes have been attempted (tests / shutdown). */
@@ -1069,6 +1089,20 @@ export class Room {
       decisiveRounds: m.decisiveRoundsPlayed,
       players,
     };
-    this.persist(() => this.deps.repo.finishMatch(matchId, data));
+    // D37 — who was not at the table when it ended (left, or away): they get the result as a notification
+    const humans = SEATS.flatMap((s) => {
+      const o = this.seats[s] as Occupant;
+      return o.kind === 'human' ? [{ userId: o.userId, seat: s, team: teamOf(s), left: o.left, absent: o.left || !o.connected }] : [];
+    });
+    const scores = data.finalScores;
+    const teamScores: [number, number] = [(scores[0] ?? 0) + (scores[2] ?? 0), (scores[1] ?? 0) + (scores[3] ?? 0)];
+    this.persist(async () => {
+      const awards = await this.deps.repo.finishMatch(matchId, data);
+      try {
+        this.deps.onMatchRecorded?.({ matchId, status, result: data.result, teamScores, humans, awards });
+      } catch (err) {
+        this.deps.log?.error({ err, room: this.code, matchId }, 'onMatchRecorded failed');
+      }
+    });
   }
 }

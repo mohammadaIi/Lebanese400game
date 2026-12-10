@@ -11,11 +11,13 @@ import type { Store } from './db/repository';
 import { registerAccountRoutes } from './http/accountRoutes';
 import { installErrorHandler } from './http/errors';
 import { registerRoutes } from './http/routes';
+import { registerSocialRoutes } from './http/socialRoutes';
 import { Realtime, type RealtimeOptions } from './realtime/socket';
 import { type Clock, realClock } from './rooms/clock';
 import { RoomManager } from './rooms/RoomManager';
 import { DEFAULT_TIMING, type Timing } from './rooms/timing';
 import { secureRng } from './rng';
+import { SocialHub } from './social/SocialHub';
 
 export interface ServerOptions {
   config: Config;
@@ -36,6 +38,8 @@ export interface GameServer {
   io: Server;
   manager: RoomManager;
   tokens: TokenService;
+  /** Friends' status, invitations and notifications (Phase 5b). */
+  social: SocialHub;
   /** Start listening; resolves to the bound port. */
   listen(): Promise<number>;
   close(): Promise<void>;
@@ -60,8 +64,9 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
     pingInterval: 10_000,
     pingTimeout: 10_000,
   });
-  const realtime = new Realtime(io, tokens, app.log, opts.realtime);
   const clock = opts.clock ?? realClock;
+  const social = new SocialHub({ repo: opts.repo, clock, log: app.log });
+  const realtime = new Realtime(io, tokens, app.log, social, opts.realtime);
   const manager = new RoomManager({
     clock,
     rng: secureRng,
@@ -71,18 +76,24 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
     newId: randomUUID,
     publicWebUrl: config.publicWebUrl,
     onChange: realtime.onRoomChange,
+    onMatchRecorded: social.matchRecorded,
     log: app.log,
     matchConfig: opts.matchConfig,
   });
   realtime.attach(manager);
+  social.attach(manager);
   registerRoutes(app, { tokens, repo: opts.repo, manager, startedAt: Date.now() });
   const supabase = opts.supabase ?? {
     verifier: new SupabaseVerifier({ url: config.supabaseUrl, jwtSecret: config.supabaseJwtSecret }),
     admin: config.supabaseUrl && config.supabaseServiceRoleKey ? new SupabaseAdmin(config.supabaseUrl, config.supabaseServiceRoleKey) : null,
   };
-  registerAccountRoutes(app, { tokens, verifier: supabase.verifier, admin: supabase.admin, repo: opts.repo });
+  registerAccountRoutes(app, { tokens, verifier: supabase.verifier, admin: supabase.admin, repo: opts.repo, social });
+  registerSocialRoutes(app, { tokens, repo: opts.repo, hub: social });
 
-  const sweep = setInterval(() => manager.sweep(), 60_000);
+  const sweep = setInterval(() => {
+    manager.sweep();
+    social.sweep();
+  }, 60_000);
   sweep.unref();
 
   return {
@@ -90,6 +101,7 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
     io,
     manager,
     tokens,
+    social,
     async listen() {
       await app.listen({ port: config.port, host: config.host });
       const addr = app.server.address();

@@ -21,23 +21,28 @@ const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
   fromDriver: (v) => (Buffer.isBuffer(v) ? v : Buffer.from(v)),
 });
 
-export const users = pgTable('users', {
-  id: uuid('id').primaryKey(),
-  displayName: text('display_name').notNull(),
-  isGuest: boolean('is_guest').notNull().default(true),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  /** Supabase Auth user id (D29); null for guests. */
-  authId: uuid('auth_id').unique(),
-  /** Public unique name (D31) as typed; null for guests. */
-  username: text('username'),
-  /** Look-alike-free comparison form of the username — unique. */
-  usernameKey: text('username_key').unique(),
-  /** `preset:<id>` or `photo:<version>`. */
-  avatar: text('avatar'),
-  xp: integer('xp').notNull().default(0),
-  updatedAt: timestamp('updated_at', { withTimezone: true }),
-  deletedAt: timestamp('deleted_at', { withTimezone: true }),
-});
+export const users = pgTable(
+  'users',
+  {
+    id: uuid('id').primaryKey(),
+    displayName: text('display_name').notNull(),
+    isGuest: boolean('is_guest').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Supabase Auth user id (D29); null for guests. */
+    authId: uuid('auth_id').unique(),
+    /** Public unique name (D31) as typed; null for guests. */
+    username: text('username'),
+    /** Look-alike-free comparison form of the username — unique. */
+    usernameKey: text('username_key').unique(),
+    /** `preset:<id>` or `photo:<version>`. */
+    avatar: text('avatar'),
+    xp: integer('xp').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  // D34 — finding players by the start of their name (LIKE 'abc%') needs a pattern index
+  (t) => [index('users_username_key_prefix_idx').on(t.usernameKey.op('text_pattern_ops'))],
+);
 
 /** Profile photos (D33): small square images made in the app, served by the game server. */
 export const userPhotos = pgTable('user_photos', {
@@ -123,4 +128,57 @@ export const matchEvents = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   },
   (t) => [index('match_events_match_seq_idx').on(t.matchId, t.seq, t.idx)],
+);
+
+// ---------------------------------------------------------------------------
+// Friends and notifications (Phase 5b, D34–D37)
+// ---------------------------------------------------------------------------
+
+/** D34 — a friend request waiting for an answer. */
+export const friendRequests = pgTable(
+  'friend_requests',
+  {
+    fromId: uuid('from_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    toId: uuid('to_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.fromId, t.toId] }), index('friend_requests_to_idx').on(t.toId)],
+);
+
+/** D34 — friendships, stored once for each of the two players so each list is a single index lookup. */
+export const friendships = pgTable(
+  'friendships',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    friendId: uuid('friend_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.friendId] })],
+);
+
+/** D37 — in-app notifications; the latest 100 per player are kept. */
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: uuid('id').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    /** The other player it is about (who asked, accepted or invited), if any. */
+    subjectId: uuid('subject_id').references(() => users.id, { onDelete: 'cascade' }),
+    /** Everything else (room code, match result…). Never anything private about someone else. */
+    data: jsonb('data').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    readAt: timestamp('read_at', { withTimezone: true }),
+  },
+  (t) => [index('notifications_user_created_idx').on(t.userId, t.createdAt)],
 );

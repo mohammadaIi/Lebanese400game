@@ -46,6 +46,14 @@ export class RoomManager {
     return undefined;
   }
 
+  /** The match this user is watching as an approved spectator, if any (D35 status). */
+  watchingRoomOf(userId: string): Room | undefined {
+    for (const room of this.rooms.values()) {
+      if (room.status === 'playing' && room.isSpectator(userId)) return room;
+    }
+    return undefined;
+  }
+
   /** A user may hold a seat in only one active room at a time. */
   ensureNotSeatedElsewhere(userId: string, code: string | null): void {
     const other = this.activeRoomOf(userId);
