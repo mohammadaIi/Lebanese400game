@@ -1,0 +1,154 @@
+/**
+ * DEV / TEST ONLY — a tiny stand-in for Supabase Auth (GoTrue), served by the
+ * dev-fast server when FAKE_AUTH=1, so end-to-end runs exercise the real
+ * supabase-js code without the owner's Supabase project. Never used in
+ * production: the production server checks tokens from the real project.
+ *
+ * Supports what the web app uses: email sign-up (confirmed at once), password
+ * sign-in, refresh, get/update user, logout, password-reset request, the
+ * Google/Apple redirect (a placeholder page) and the JWKS the game server
+ * verifies tokens with.
+ */
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { createLocalJWKSet, exportJWK, generateKeyPair, jwtVerify, SignJWT, type JWK } from 'jose';
+import { SupabaseAdmin, SupabaseVerifier } from '../src/auth/supabase';
+
+interface FakeUser {
+  id: string;
+  email: string;
+  password: string;
+  createdAt: string;
+  meta: Record<string, unknown>;
+}
+
+export async function createFakeSupabaseAuth(base: string) {
+  const { privateKey, publicKey } = await generateKeyPair('ES256', { extractable: true });
+  const jwk: JWK = { ...(await exportJWK(publicKey)), kid: 'fake-1', alg: 'ES256', use: 'sig' };
+  const issuer = `${base}/auth/v1`;
+  const users = new Map<string, FakeUser>(); // by id
+  const refresh = new Map<string, string>(); // refresh token → user id
+
+  const userJson = (u: FakeUser) => ({
+    id: u.id,
+    aud: 'authenticated',
+    role: 'authenticated',
+    email: u.email,
+    phone: '',
+    email_confirmed_at: u.createdAt,
+    confirmed_at: u.createdAt,
+    last_sign_in_at: new Date().toISOString(),
+    app_metadata: { provider: 'email', providers: ['email'] },
+    user_metadata: u.meta,
+    identities: [],
+    created_at: u.createdAt,
+    updated_at: new Date().toISOString(),
+    is_anonymous: false,
+  });
+
+  async function session(u: FakeUser) {
+    const now = Math.floor(Date.now() / 1000);
+    const access = await new SignJWT({ email: u.email, role: 'authenticated', aal: 'aal1', session_id: randomUUID(), is_anonymous: false, user_metadata: u.meta, app_metadata: { provider: 'email' } })
+      .setProtectedHeader({ alg: 'ES256', kid: jwk.kid as string, typ: 'JWT' })
+      .setSubject(u.id)
+      .setIssuer(issuer)
+      .setAudience('authenticated')
+      .setIssuedAt(now)
+      .setExpirationTime(now + 3600)
+      .sign(privateKey);
+    const rt = randomUUID();
+    refresh.set(rt, u.id);
+    return { access_token: access, token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: rt, user: userJson(u) };
+  }
+
+  const fail = (reply: FastifyReply, status: number, code: string, msg: string) =>
+    reply.code(status).send({ code: status, error_code: code, msg, error: code, error_description: msg, message: msg });
+
+  async function bearerUser(authorization: string | undefined): Promise<FakeUser | null> {
+    if (!authorization?.startsWith('Bearer ')) return null;
+    try {
+      const { payload } = await jwtVerify(authorization.slice(7), createLocalJWKSet({ keys: [jwk] }), { issuer, audience: 'authenticated' });
+      return users.get(String(payload.sub)) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  const findByEmail = (email: string) => [...users.values()].find((u) => u.email === email.toLowerCase());
+
+  function register(app: FastifyInstance): void {
+    // supabase-js sends some calls (e.g. logout) with a JSON content type and no body; GoTrue accepts that
+    app.removeContentTypeParser('application/json');
+    app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+      if (body === '') return done(null, {});
+      try {
+        done(null, JSON.parse(body as string));
+      } catch (err) {
+        (err as { statusCode?: number }).statusCode = 400;
+        done(err as Error, undefined);
+      }
+    });
+    app.post<{ Body: { email?: string; password?: string; data?: Record<string, unknown> } }>('/auth/v1/signup', async (req, reply) => {
+      const email = String(req.body?.email ?? '').toLowerCase().trim();
+      const password = String(req.body?.password ?? '');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(reply, 400, 'validation_failed', 'Unable to validate email address: invalid format');
+      if (password.length < 6) return fail(reply, 422, 'weak_password', 'Password should be at least 6 characters.');
+      if (findByEmail(email)) return fail(reply, 422, 'user_already_exists', 'User already registered');
+      const u: FakeUser = { id: randomUUID(), email, password, createdAt: new Date().toISOString(), meta: req.body?.data ?? {} };
+      users.set(u.id, u);
+      return session(u);
+    });
+
+    app.post<{ Querystring: { grant_type?: string }; Body: { email?: string; password?: string; refresh_token?: string } }>('/auth/v1/token', async (req, reply) => {
+      if (req.query.grant_type === 'password') {
+        const u = findByEmail(String(req.body?.email ?? ''));
+        if (!u || u.password !== req.body?.password) return fail(reply, 400, 'invalid_credentials', 'Invalid login credentials');
+        return session(u);
+      }
+      if (req.query.grant_type === 'refresh_token') {
+        const id = refresh.get(String(req.body?.refresh_token ?? ''));
+        const u = id ? users.get(id) : undefined;
+        if (!u) return fail(reply, 400, 'refresh_token_not_found', 'Invalid Refresh Token');
+        return session(u);
+      }
+      return fail(reply, 400, 'unsupported_grant_type', 'Unsupported grant type');
+    });
+
+    app.get('/auth/v1/user', async (req, reply) => {
+      const u = await bearerUser(req.headers.authorization);
+      return u ? userJson(u) : fail(reply, 401, 'bad_jwt', 'invalid JWT');
+    });
+
+    app.put<{ Body: { password?: string; data?: Record<string, unknown> } }>('/auth/v1/user', async (req, reply) => {
+      const u = await bearerUser(req.headers.authorization);
+      if (!u) return fail(reply, 401, 'bad_jwt', 'invalid JWT');
+      if (req.body?.password) u.password = req.body.password;
+      if (req.body?.data) u.meta = { ...u.meta, ...req.body.data };
+      return userJson(u);
+    });
+
+    app.post('/auth/v1/logout', async (_req, reply) => reply.code(204).send());
+    app.post('/auth/v1/recover', async () => ({}));
+
+    app.get<{ Querystring: { provider?: string } }>('/auth/v1/authorize', async (req, reply) =>
+      reply
+        .type('text/html')
+        .send(`<!doctype html><meta charset="utf-8"><title>${String(req.query.provider ?? '').replace(/[^a-z]/g, '')} sign-in (test stand-in)</title><p data-provider="${String(req.query.provider ?? '').replace(/[^a-z]/g, '')}">The real page comes from the owner's Supabase project.</p>`),
+    );
+
+    app.get('/auth/v1/.well-known/jwks.json', async () => ({ keys: [jwk] }));
+
+    app.delete<{ Params: { id: string } }>('/auth/v1/admin/users/:id', async (req, reply) => {
+      users.delete(req.params.id);
+      for (const [rt, id] of refresh) if (id === req.params.id) refresh.delete(rt);
+      return reply.code(200).send({});
+    });
+  }
+
+  return {
+    register,
+    /** The game server checks fake-auth tokens with the same code it uses for the real project. */
+    verifier: new SupabaseVerifier({ url: base, jwks: createLocalJWKSet({ keys: [jwk] }) }),
+    admin: new SupabaseAdmin(base, 'fake-service-role-key'),
+  };
+}

@@ -3,9 +3,22 @@ import { create } from 'zustand';
 import type { Lang } from '../i18n';
 
 export interface Session {
+  /** Game session token (guests and accounts alike). */
   token: string;
-  user: { id: string; displayName: string };
+  user: {
+    id: string;
+    displayName: string;
+    /** Missing in sessions saved before Phase 5a — those are guests. */
+    isGuest?: boolean;
+    username?: string | null;
+    avatar?: string | null;
+  };
+  /** A new account still has to choose its username (D31). */
+  needsUsername?: boolean;
 }
+
+/** Guests: sessions without an account (also those saved before accounts existed). */
+export const isGuest = (s: Session | null): boolean => !s || s.user.isGuest !== false;
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high';
 

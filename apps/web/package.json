@@ -18,6 +18,7 @@
     "@l400/shared": "workspace:*",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "@supabase/supabase-js": "^2.120.0",
     "i18next": "^27.2.10",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

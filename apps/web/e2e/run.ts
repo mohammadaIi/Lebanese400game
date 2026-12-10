@@ -50,14 +50,19 @@ async function waitHttp(url: string, ms = 60_000): Promise<void> {
 
 async function boot(): Promise<void> {
   mkdirSync(OUT, { recursive: true });
-  execSync('npx vite build', { cwd: WEB, stdio: 'ignore', env: { ...process.env, VITE_SERVER_URL: `http://127.0.0.1:${API}` } });
+  // accounts (D29): the web app signs in against the test stand-in for Supabase Auth on the dev-fast server
+  execSync('npx vite build', {
+    cwd: WEB,
+    stdio: 'ignore',
+    env: { ...process.env, VITE_SERVER_URL: `http://127.0.0.1:${API}`, VITE_SUPABASE_URL: `http://127.0.0.1:${API}`, VITE_SUPABASE_ANON_KEY: 'fake-anon-key' },
+  });
   procs.push(
     spawn('npx', ['tsx', 'scripts/dev-fast.ts'], {
       cwd: SERVER,
       stdio: 'ignore',
       detached: true,
       // TEST-ONLY shortcut: matches end at 12 points so a full match fits in a CI run (production = 41).
-      env: { ...process.env, PORT: String(API), TIMER_SCALE: '1', PAUSE_SCALE: '0.15', BOT_MIN_MS: '30', BOT_MAX_MS: '80', TARGET_SCORE: '12', SPECTATOR_DELAY_MS: '3000', CORS_ORIGINS: BASE },
+      env: { ...process.env, PORT: String(API), TIMER_SCALE: '1', PAUSE_SCALE: '0.15', BOT_MIN_MS: '30', BOT_MAX_MS: '80', TARGET_SCORE: '12', SPECTATOR_DELAY_MS: '3000', CORS_ORIGINS: BASE, FAKE_AUTH: '1' },
     }),
   );
   procs.push(spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort', '--bypass-lock'], { cwd: WEB, stdio: 'ignore', detached: true }));
@@ -325,6 +330,105 @@ async function main(): Promise<void> {
       await a.context().close();
       await b.context().close();
       return `${tricks} tricks played by two browsers in room ${code}`;
+    });
+
+    await check('accounts (D29–D33): a guest plays, creates an account and keeps the match; username, picture, photo, sign out/in, invite return, Google/Apple', async () => {
+      const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+      const stamp = Date.now().toString(36);
+      const email = `player_${stamp}@example.com`;
+      const statNumber = async (p: Page, key: string) => Number((await p.getByTestId(`stat-${key}`).locator('div').first().textContent())?.replace('%', '') ?? 'NaN');
+
+      // 1. a guest plays a whole match against bots
+      const { page: a, watch: aw } = await newPage(browser, { size: [1000, 700] });
+      await login(a, 'Guesty');
+      await createRoom(a);
+      await a.getByTestId('fill-bots').click();
+      await sleep(200);
+      await a.getByTestId('start').click();
+      await playUntil(a, async () => (await gameAttr(a))?.end === '1', 12 * 60_000);
+      await a.getByTestId('back-home').click();
+      await a.getByTestId('dashboard').waitFor({ timeout: 20_000 });
+      await a.waitForFunction(() => document.querySelector('[data-testid=stat-games] div')?.textContent === '1', null, { timeout: 10_000 });
+      const xpText = (await a.getByTestId('xp-bar').locator('..').textContent()) ?? '';
+
+      // 2. the guest creates an account: the match and XP move with them (D30)
+      await a.getByTestId('create-account-banner').click();
+      await a.getByTestId('email-input').fill(email);
+      await a.getByTestId('password-input').fill('long-enough-1');
+      await a.getByTestId('account-submit').click();
+      await a.getByTestId('username-input').waitFor({ timeout: 15_000 });
+      let username = `e2e_${stamp}`.slice(0, 20);
+      await a.getByTestId('username-input').fill(username);
+      await a.getByTestId('username-save').click();
+      await a.getByTestId('dashboard').waitFor();
+      await a.waitForFunction(() => document.querySelector('[data-testid=stat-games] div')?.textContent === '1', null, { timeout: 10_000 });
+      if (await a.getByTestId('create-account-banner').count()) throw new Error('an account should not see the create-account banner');
+      const xpAfter = (await a.getByTestId('xp-bar').locator('..').textContent()) ?? '';
+      if (xpAfter !== xpText) throw new Error(`XP changed when the guest became an account: "${xpText}" → "${xpAfter}"`);
+
+      // 3. profile: the match is in the history; pick a character, then upload a photo
+      await a.getByTestId('profile-card').click();
+      await a.getByTestId('profile').waitFor();
+      if ((await a.getByTestId('match-row').count()) < 1) throw new Error('the match should be in the history');
+      await a.getByTestId('edit-profile').click();
+      await a.getByTestId('preset-cedar').click();
+      await a.waitForFunction(() => document.querySelector('[data-testid=profile] img[data-avatar="preset:cedar"]') !== null, null, { timeout: 10_000 });
+      await a.getByTestId('photo-input').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: PNG_1PX });
+      await a.waitForFunction(() => document.querySelector('[data-testid=profile] img[data-avatar^="photo:"]') !== null, null, { timeout: 10_000 });
+      // change the username: the page follows the new name to its new address, still mine
+      const renamed = `r_${stamp}`.slice(0, 20);
+      await a.getByTestId('username-input').fill(renamed);
+      await a.getByTestId('username-save').click();
+      await a.waitForURL((u: URL) => decodeURIComponent(u.pathname) === `/u/${renamed}`, { timeout: 10_000 });
+      await a.waitForFunction((n: string) => document.querySelector('[data-testid=profile-name]')?.textContent === n, renamed, { timeout: 10_000 });
+      if (!(await a.getByTestId('edit-profile').count())) throw new Error('after a rename the profile should still be editable');
+      username = renamed;
+      await a.keyboard.press('Escape');
+      await a.getByTestId('profile-editor').click({ position: { x: 5, y: 5 } }).catch(() => {});
+
+      // 4. the photo shows on my seat in the lobby
+      await a.getByTestId('profile-back').click();
+      const code = await createRoom(a);
+      await a.waitForFunction(() => document.querySelector('[data-testid=seat-0] img[data-avatar^="photo:"]') !== null, null, { timeout: 10_000 });
+
+      // 5. an invite link while signed out: sign up, choose a username, land in that room
+      const { page: b, watch: bw } = await newPage(browser, { size: [900, 640] });
+      await b.goto(`${BASE}/join/${code}?e2e=1&fast=1`);
+      await b.getByTestId('mode-signup').click();
+      await b.getByTestId('email-input').fill(`friend_${stamp}@example.com`);
+      await b.getByTestId('password-input').fill('long-enough-2');
+      await b.getByTestId('account-submit').click();
+      await b.getByTestId('username-input').waitFor({ timeout: 15_000 });
+      await b.getByTestId('username-input').fill(`f_${stamp}`.slice(0, 20));
+      await b.getByTestId('username-save').click();
+      await b.getByTestId('lobby').waitFor({ timeout: 20_000 });
+      if (!b.url().includes(`/room/${code}`)) throw new Error(`the invite should end in room ${code}, got ${b.url()}`);
+
+      // 6. sign out and sign in again
+      await a.goto(`${BASE}/?e2e=1&fast=1`); // (still seated in that lobby — fine)
+      await a.getByTestId('open-settings').click();
+      await a.getByTestId('sign-out').click();
+      await a.getByTestId('account-panel').waitFor();
+      await a.getByTestId('email-input').fill(email);
+      await a.getByTestId('password-input').fill('long-enough-1');
+      await a.getByTestId('account-submit').click();
+      await a.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+      const name = (await a.getByTestId('dashboard-name').textContent()) ?? '';
+      if (!name.includes(username)) throw new Error(`signed back in as "${name}", expected ${username}`);
+      if ((await statNumber(a, 'games')) !== 1) throw new Error('the match should still be there after signing in again');
+
+      // 7. Google and Apple open their sign-in pages (the real ones need the owner's project)
+      const { page: c } = await newPage(browser, { size: [800, 600] });
+      for (const provider of ['google', 'apple']) {
+        await c.goto(`${BASE}/?e2e=1&fast=1`);
+        await c.getByTestId(`oauth-${provider}`).click();
+        await c.waitForURL((u: URL) => u.pathname === '/auth/v1/authorize' && u.searchParams.get('provider') === provider, { timeout: 10_000 });
+      }
+
+      const errs = [...aw.errors, ...bw.errors].filter((e) => !/GPU stall|THREE\.Clock|WebGL|404/.test(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      for (const p of [a, b, c]) await p.context().close();
+      return `guest match kept after sign-up (${xpAfter.replace(/[⁦-⁩]/g, '').trim()}); username → renamed ${username}; preset + photo (shown in the lobby); invite → sign-up → room ${code}; sign out/in; Google & Apple pages open`;
     });
 
     await check('swipe to play: sliding a card up toward the table plays it (mouse on desktop, touch on an iPhone); short or sideways slides do not', async () => {

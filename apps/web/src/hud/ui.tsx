@@ -1,7 +1,12 @@
-import type { ReactNode } from 'react';
+import { type AvatarPreset, avatarSvg, botPreset, parseAvatar } from '@l400/shared';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
+import { api, photoUrl } from '../net/api';
+import { accountsEnabled, signOut } from '../net/auth';
+import { RequestError } from '../net/client';
 import { setLang } from '../i18n';
-import { type Quality, updateSettings, useApp } from '../net/store';
+import { isGuest, type Quality, toast, updateSettings, useApp } from '../net/store';
 import { UNO_COLORS } from '../table/cardArt';
 
 export function Modal({ title, children, onClose, testId }: { title: string; children: ReactNode; onClose?: () => void; testId?: string }) {
@@ -60,6 +65,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const s = useApp((st) => st.settings);
   return (
     <Modal title={t('settings.title')} onClose={onClose} testId="settings">
+      <AccountSection onClose={onClose} />
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-3 py-2">
           <span>{t('settings.language')}</span>
@@ -133,20 +139,135 @@ export function errorText(t: (k: string) => string, code: string | undefined, fa
   return fallback ?? t('errors.generic');
 }
 
-export function Avatar({ name, team, size = 44 }: { name: string; team: 0 | 1; size?: number }) {
+const presetCache = new Map<string, string>();
+function presetUrl(p: AvatarPreset): string {
+  let url = presetCache.get(p);
+  if (!url) {
+    url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(avatarSvg(p))}`;
+    presetCache.set(p, url);
+  }
+  return url;
+}
+
+/** Bots get a fixed character of their own (by name), so the table looks alive. */
+export function botAvatar(name: string): string {
+  return `preset:${botPreset(name)}`;
+}
+
+/**
+ * A player's picture (D27, D33): their photo, their preset character, or their
+ * initials. With `team`, a ring in the team colour.
+ */
+export function Avatar({ name, team, size = 44, avatar, userId }: { name: string; team?: 0 | 1; size?: number; avatar?: string | null; userId?: string | null }) {
+  const a = parseAvatar(avatar);
+  const ring = team === undefined ? 'transparent' : team === 0 ? '#3aa7f0' : '#f0743a';
+  const frame = { width: size, height: size, boxShadow: `0 0 0 3px ${ring}, 0 3px 0 3px rgb(0 0 0 / 0.35)` };
+  const src = a?.kind === 'preset' ? presetUrl(a.preset) : a?.kind === 'photo' && userId ? photoUrl(userId, a.version) : null;
+  if (src) return <img src={src} alt="" draggable={false} className="shrink-0 rounded-full bg-night-900 object-cover" style={frame} data-avatar={avatar ?? ''} />;
   const initials = name.trim().slice(0, 2).toUpperCase();
   return (
     <div
       className="flex shrink-0 items-center justify-center rounded-full font-black"
       style={{
-        width: size,
-        height: size,
-        background: team === 0 ? 'linear-gradient(160deg,#5cc8ff,#1e6fb8)' : 'linear-gradient(160deg,#ff9b6b,#c8452a)',
-        boxShadow: '0 3px 0 rgb(0 0 0 / 0.35)',
+        ...frame,
+        background: team === 1 ? 'linear-gradient(160deg,#ff9b6b,#c8452a)' : 'linear-gradient(160deg,#5cc8ff,#1e6fb8)',
         fontSize: size * 0.38,
       }}
     >
       {initials}
     </div>
   );
+}
+
+/** Settings → account (Phase 5a): who I am, my profile, sign out, delete account — or create one as a guest. */
+function AccountSection({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const nav = useNavigate();
+  const session = useApp((s) => s.session);
+  const inRoom = useApp((s) => s.room !== null);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!session) return null;
+  const guest = isGuest(session);
+  const name = session.user.username ?? session.user.displayName;
+  const go = (path: string) => {
+    onClose();
+    nav(path);
+  };
+
+  async function remove() {
+    setBusy(true);
+    try {
+      await api.deleteAccount();
+      onClose();
+      await signOut();
+      toast(t('auth.deleted'));
+      nav('/', { replace: true });
+    } catch (err) {
+      toast(errorText(t, err instanceof RequestError ? err.error.code : undefined), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="mb-4 space-y-3 rounded-2xl bg-black/25 p-3" data-testid="account-section">
+      <div className="flex items-center gap-3">
+        <Avatar name={name} size={40} avatar={session.user.avatar} userId={session.user.id} />
+        <div className="min-w-0 flex-1 truncate text-sm font-bold">{guest ? t('auth.guestNow') : t('auth.signedInAs', { name: isolate(name) })}</div>
+      </div>
+      {!inRoom && (
+        <div className="flex flex-wrap gap-2">
+          <button className="btn btn-ghost !px-3 !py-1 text-sm" onClick={() => go(session.user.username ? `/u/${encodeURIComponent(session.user.username)}` : '/me')} data-testid="my-profile">
+            {t('profile.myProfile')}
+          </button>
+          {guest && accountsEnabled && (
+            <button className="btn btn-primary !px-3 !py-1 text-sm" onClick={() => go('/account')} data-testid="go-account">
+              {t('auth.signUp')}
+            </button>
+          )}
+          {!guest && (
+            <button
+              className="btn btn-ghost !px-3 !py-1 text-sm"
+              onClick={() => {
+                onClose();
+                void signOut().then(() => nav('/', { replace: true }));
+              }}
+              data-testid="sign-out"
+            >
+              {t('auth.signOut')}
+            </button>
+          )}
+          {!guest && (
+            <button className="btn btn-ghost !px-3 !py-1 text-sm text-red-300" onClick={() => setConfirm(true)} data-testid="delete-account">
+              {t('auth.deleteAccount')}
+            </button>
+          )}
+        </div>
+      )}
+      {confirm && (
+        <div className="rounded-xl bg-uno-red/20 p-3 text-sm">
+          <p className="mb-2">{t('auth.deleteConfirm')}</p>
+          <div className="flex gap-2">
+            <button className="btn btn-red flex-1 !py-1" disabled={busy} onClick={() => void remove()} data-testid="confirm-delete">
+              {t('game.confirm')}
+            </button>
+            <button className="btn btn-ghost flex-1 !py-1" onClick={() => setConfirm(false)}>
+              {t('common.cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Keeps a name as typed inside a sentence of the other direction (e.g. «محمد_400» in English text). */
+export function isolate(name: string): string {
+  return `\u2068${name}\u2069`;
+}
+
+/** Keeps numbers like \u00ab25 / 100\u00bb or \u00ab+35\u00bb in left-to-right order inside Arabic text (otherwise \u00ab25 / 100\u00bb shows as \u00ab100 / 25\u00bb). */
+export function ltr(text: string): string {
+  return `\u2066${text}\u2069`;
 }

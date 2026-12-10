@@ -40,7 +40,7 @@ import {
   viewFor,
   type Viewer,
 } from '@l400/engine';
-import { getSticker, STICKER_COOLDOWN_MS, STICKERS, type StickerId, type StickerMood } from '@l400/shared';
+import { BOTS, getSticker, STICKER_COOLDOWN_MS, STICKERS, type StickerId, type StickerMood } from '@l400/shared';
 import type {
   ClientAction,
   GameSnapshot,
@@ -135,7 +135,8 @@ export interface RoomDeps {
   matchConfig?: Partial<MatchConfig>;
 }
 
-const BOT_NAMES = ['Karim', 'Maya', 'Nadim', 'Rana', 'Ziad', 'Lina', 'Sami', 'Hala'];
+/** Bot names (shared, so the app can give each bot its own character). */
+const BOT_NAMES = BOTS.map((b) => b.name);
 
 type TurnState =
   | { mode: 'idle' }

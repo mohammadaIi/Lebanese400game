@@ -5,6 +5,7 @@ played with an original UNO-styled 52-card deck. Targets: web, Android and iOS, 
 multiplayer, bots, spectators, friends and private rooms.
 
 - Rules and every owner decision: [`docs/DECISIONS.md`](docs/DECISIONS.md)
+- Turning on accounts (Supabase, Google, Apple): [`docs/SETUP-ACCOUNTS.md`](docs/SETUP-ACCOUNTS.md)
 
 | Desktop | Phone (Arabic) | Spectator (all hands) |
 |---|---|---|
@@ -13,6 +14,13 @@ multiplayer, bots, spectators, friends and private rooms.
 Video stickers with sound (D26) pop up beside the player who sent them:
 
 ![Stickers from all four players](docs/screenshots/stickers.jpg)
+
+Accounts and profiles (Phase 5a, D29–D33): sign in or play as a guest, a dashboard with level, XP,
+stats and recent matches, and a public profile with the player's photo or character:
+
+| Sign in | Dashboard | Profile (Arabic) |
+|---|---|---|
+| ![Sign in](docs/screenshots/account-signin.jpg) | ![Dashboard](docs/screenshots/account-dashboard.jpg) | ![Profile, Arabic](docs/screenshots/account-profile-ar.jpg) |
 
 ## Repository layout
 

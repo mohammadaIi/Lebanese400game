@@ -33,7 +33,7 @@ class GameClient {
     });
     const body = (await res.json()) as GuestLoginResponse | { error: ApiError };
     if ('error' in body) throw new RequestError(body.error);
-    const session = { token: body.token, user: { id: body.user.id, displayName: body.user.displayName } };
+    const session = { token: body.token, user: { id: body.user.id, displayName: body.user.displayName, isGuest: true, avatar: null } };
     setSession(session);
     return session;
   }
@@ -83,6 +83,13 @@ class GameClient {
     socket.on('spectate:result', (info: { code: string; approved: boolean }) => {
       useApp.setState({ spectate: { code: info.code, status: info.approved ? 'approved' : 'denied' } });
     });
+  }
+
+  /** After the session changes (signed in, new name or picture): reconnect with the new token. */
+  reconnect(): void {
+    if (!this.socket) return;
+    this.disconnect();
+    this.connect();
   }
 
   disconnect(): void {

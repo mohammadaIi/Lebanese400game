@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { ConnectionBanner, SettingsModal, Toasts } from './hud/ui';
-import { useApp } from './net/store';
-import { Home } from './screens/Home';
+import { isGuest, useApp } from './net/store';
+import { AuthCallback, ChooseUsername, ResetPassword } from './screens/Account';
+import { Dashboard } from './screens/Dashboard';
 import { JoinRoute } from './screens/JoinRoute';
+import { Profile } from './screens/Profile';
 import { RoomRoute } from './screens/RoomRoute';
 import { Welcome } from './screens/Welcome';
 
@@ -13,7 +15,12 @@ export function App() {
   return (
     <>
       <Routes>
-        <Route path="/" element={session ? <Home /> : <Welcome />} />
+        <Route path="/" element={!session ? <Welcome /> : session.needsUsername ? <ChooseUsername /> : <Dashboard />} />
+        <Route path="/account" element={session && !isGuest(session) ? <Navigate to="/" replace /> : <Welcome upgrade={!!session} />} />
+        <Route path="/auth/callback" element={<AuthCallback />} />
+        <Route path="/auth/reset" element={<ResetPassword />} />
+        <Route path="/u/:username" element={<Profile />} />
+        <Route path="/me" element={session ? <Profile own /> : <Navigate to="/" replace />} />
         <Route path="/join/:code" element={<JoinRoute />} />
         <Route path="/watch/:code" element={<JoinRoute watch />} />
         <Route path="/room/:code" element={session ? <RoomRoute /> : <Navigate to="/" replace />} />

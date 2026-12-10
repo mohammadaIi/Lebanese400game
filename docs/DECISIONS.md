@@ -56,7 +56,7 @@ The owner has final authority. Nothing here changes without explicit approval.
 | D30 | Guest who creates an account | **Keeps everything**: the guest becomes the account (matches, stats, XP). If that login already belongs to an account, the player signs in to it; the guest's matches are not merged (2026-12-10) |
 | D31 | Usernames | **Unique, Arabic or English**: 3–20 letters, digits or `_`, no spaces; uniqueness ignores look-alikes (case, Arabic diacritics/tatweel, أ/إ/آ → ا, ى → ي); a few names reserved; can be changed later. The username is the public player ID (2026-12-10) |
 | D32 | Matches with bots | Count for **history, stats and XP**; the **wins leaderboard** counts only matches with at least one other human (2026-12-10) |
-| D33 | XP, leavers, photos, deletion (recommended defaults, 2026-12-10) | Finished match: win **+100**, tie **+50**, loss **+25**, plus **+10 per made bid**; abandoned/restarted matches give nothing; level L needs 50·L·(L−1) XP in total (tunable). A player who **leaves mid-match** gets no XP and the match counts as a **loss** for them. **Photos** for accounts (256 px, ≤ 200 KB, stored by our server); guests pick one of 12 preset characters. **Delete account** removes the profile and login; past matches show "Deleted player" |
+| D33 | XP, leavers, photos, deletion (recommended defaults, 2026-12-10) | Finished match: win **+100**, tie **+50**, loss **+25**, plus **+10 per made bid**; abandoned/restarted matches give nothing; level L needs 50·L·(L−1) XP in total (tunable). A player who **leaves mid-match** gets no XP and the match counts as a **loss** for them. **Photos** for accounts (256 px, ≤ 200 KB, stored by our server); guests pick one of 12 preset characters; each bot has its own character. **Delete account** removes the profile and login; past matches show "Deleted player" |
 
 ## Owner's standing instruction (2026-12-10)
 
@@ -99,7 +99,7 @@ P1–P3 were answered on 2026-11-30 (→ D12–D15); P7 (sound style) → D16–
 | 2 — Rules engine + tests | **Done** (`packages/engine`, 61 tests). Database & auth design moves to Phase 3/5 together with the server |
 | 3 — Multiplayer backend | **Done** (`packages/shared`, `apps/server`): rooms, invites, guest login, Socket.IO, timers, bot takeover, spectators, Postgres persistence |
 | 4 — 3D table (web) | **Done** (`apps/web`, `assets/`, `tools/audio`): café-terrace 3D table, UNO-style card atlas, camera-anchored hand, animation queue, HUD, lobby & invite links, Arabic/English, sounds & music |
-| 5 — Dashboard & social | **In progress** — 5a accounts & profiles (D29–D33); next 5b friends & notifications, 5c rankings & achievements |
+| 5 — Dashboard & social | **In progress** — 5a accounts & profiles (D29–D33) built and tested end to end against a stand-in for Supabase; goes live once the owner adds the Supabase keys ([SETUP-ACCOUNTS.md](SETUP-ACCOUNTS.md)). Next: 5b friends & notifications, 5c rankings & achievements |
 | 6 — Android / iOS | Not started |
 | 7 — QA | Not started |
 | 8 — Deployment | Not started |

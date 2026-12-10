@@ -78,6 +78,30 @@ export const AvatarPresetRefSchema = z
   .regex(/^preset:[a-z]+$/)
   .refine((v) => (AVATAR_PRESETS as readonly string[]).includes(v.slice('preset:'.length)), { message: 'Unknown avatar' });
 
+/**
+ * The bots (the server seats them in this order) and their characters: one each, so no
+ * two bots at a table look alike.
+ */
+export const BOTS = [
+  { name: 'Karim', preset: 'tarboosh' },
+  { name: 'Maya', preset: 'curls' },
+  { name: 'Nadim', preset: 'shades' },
+  { name: 'Rana', preset: 'hijab' },
+  { name: 'Ziad', preset: 'coffee' },
+  { name: 'Lina', preset: 'sun' },
+  { name: 'Sami', preset: 'cedar' },
+  { name: 'Hala', preset: 'cat' },
+] as const satisfies readonly { name: string; preset: AvatarPreset }[];
+
+/** A bot's character: its own one, or (for any other name) one picked from the name. */
+export function botPreset(name: string): AvatarPreset {
+  const known = BOTS.find((b) => b.name === name);
+  if (known) return known.preset;
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_PRESETS[h % AVATAR_PRESETS.length]!;
+}
+
 export function parseAvatar(ref: string | null | undefined): { kind: 'preset'; preset: AvatarPreset } | { kind: 'photo'; version: number } | null {
   if (!ref) return null;
   if (ref.startsWith('preset:')) {

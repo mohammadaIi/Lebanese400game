@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DisplayState } from '../game/driver';
 import { useApp } from '../net/store';
-import { Avatar, Modal } from './ui';
+import { Avatar, botAvatar, Modal } from './ui';
 
 export function useNow(ms = 250): number {
   const [now, setNow] = useState(() => Date.now());
@@ -77,7 +77,13 @@ export function SeatBadge({ room, display, seat, timerFraction }: { room: RoomSn
   return (
     <div className={`pointer-events-none absolute z-10 flex items-center gap-2 ${BADGE_POS[pos]}`} data-testid={`badge-${pos}`}>
       <div className={`relative rounded-full ${active ? 'turn-pulse' : ''}`}>
-        <Avatar name={name} team={teamOf(seat)} size={48} />
+        <Avatar
+          name={name}
+          team={teamOf(seat)}
+          size={48}
+          avatar={o?.kind === 'human' ? o.avatar : o?.kind === 'bot' ? botAvatar(o.name) : null}
+          userId={o?.kind === 'human' ? o.userId : null}
+        />
         {active && timerFraction !== null && <Ring fraction={timerFraction} />}
         {display.dealer === seat && <span className="absolute -bottom-1 -right-1 rounded-full bg-gold px-1 text-[10px] font-black text-black">D</span>}
       </div>

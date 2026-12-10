@@ -48,7 +48,8 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
     bodyLimit: 16 * 1024,
     trustProxy: true,
   });
-  await app.register(cors, { origin: config.corsOrigins, credentials: false });
+  // PATCH/PUT/DELETE: profile edits, photo upload and account deletion come from the web app's origin
+  await app.register(cors, { origin: config.corsOrigins, credentials: false, methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] });
   await app.register(rateLimit, { global: false });
   installErrorHandler(app);
 

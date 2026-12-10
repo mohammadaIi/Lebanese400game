@@ -9,7 +9,9 @@ pnpm --filter @l400/web test       # unit tests (driver, layout, card faces)
 pnpm --filter @l400/web e2e        # real Chromium end-to-end run (+ screenshots in e2e-output/)
 ```
 
-Set `VITE_SERVER_URL` at build time when the server is not on the same host at port 8080.
+Set `VITE_SERVER_URL` at build time when the server is not on the same host at port 8080. Accounts (Phase 5a) need
+`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (public values — see `.env.example` and
+[`docs/SETUP-ACCOUNTS.md`](../../docs/SETUP-ACCOUNTS.md)); without them the app offers guest play only.
 
 ## How it fits together
 
@@ -19,7 +21,7 @@ Set `VITE_SERVER_URL` at build time when the server is not on the same host at p
 | `game/driver.ts` | Turns server snapshots into ordered animation steps (card flies → lands → trick sweeps). Fires each sound when its animation lands — the Ace of Hearts sound (D16) plays on landing for everyone. Unit-tested with virtual time |
 | `table/` | 3D scene: Beirut café terrace (D18), code-drawn card atlas (D19/D20), camera-anchored hand, instanced card backs |
 | `hud/` | Seat badges with countdown rings, bidding panel, scoreboards, tie decision, match end, spectator requests, video stickers (D26: 😊 tray, bubble beside the sender), the owner's 🔄 restart with its confirmation (D28) |
-| `screens/` | Welcome (guest) · Home · invite links `/join/CODE` and `/watch/CODE` · Lobby · Game |
+| `screens/` | Sign-in (email/password, Google, Apple, guest) · choose username · dashboard · profile `/u/:username` · invite links `/join/CODE` and `/watch/CODE` (sign in, then straight back) · Lobby · Game |
 | `audio/` | Web Audio engine: effects + sample-accurate music loop; unlocks on first tap |
 
 Assets (sounds, music, stickers) come from the repo-level `assets/` folder (shared with the mobile apps later).

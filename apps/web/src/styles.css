@@ -31,6 +31,17 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Arabic letters reach outside the line box (the dots under a final ي, marks above
+   letters), and `truncate` (overflow: hidden) cut them off: «رامي» showed as «رامى».
+   Give truncated text room to paint without changing the layout. Table cells take no
+   margins, so they are left alone. Spacing utilities still win (utilities layer). */
+@layer components {
+  .truncate:not(th, td) {
+    padding-block: 0.3em;
+    margin-block: -0.3em;
+  }
+}
+
 .panel {
   background: rgb(255 255 255 / 0.07);
   border: 1px solid rgb(255 255 255 / 0.12);

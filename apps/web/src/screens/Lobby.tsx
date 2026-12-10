@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { SettingsButton } from '../App';
-import { Avatar, errorText, Modal } from '../hud/ui';
+import { Avatar, botAvatar, errorText, Modal } from '../hud/ui';
 import { client, RequestError } from '../net/client';
 import { toast } from '../net/store';
 
@@ -112,7 +112,13 @@ export function Lobby({ room }: { room: RoomSnapshot }) {
           </>
         ) : (
           <>
-            <Avatar name={o.kind === 'bot' ? o.name : o.displayName} team={team} />
+            <Avatar
+              name={o.kind === 'bot' ? o.name : o.displayName}
+              team={team}
+              size={52}
+              avatar={o.kind === 'bot' ? botAvatar(o.name) : o.avatar}
+              userId={o.kind === 'human' ? o.userId : null}
+            />
             <div className="font-bold leading-tight">
               {o.kind === 'bot' ? `🤖 ${o.name}` : o.displayName}
               {isMe && <span className="ms-1 text-gold">({t('common.you')})</span>}

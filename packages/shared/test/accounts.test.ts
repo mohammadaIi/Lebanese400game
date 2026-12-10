@@ -3,6 +3,8 @@ import {
   AVATAR_PRESETS,
   AvatarPresetRefSchema,
   avatarSvg,
+  botPreset,
+  BOTS,
   checkUsername,
   levelFor,
   matchXp,
@@ -64,6 +66,18 @@ describe('avatars (D27, D33)', () => {
     expect(parseAvatar('preset:cat')).toEqual({ kind: 'preset', preset: 'cat' });
     expect(parseAvatar('preset:nope')).toBeNull();
     expect(parseAvatar('javascript:alert(1)')).toBeNull();
+  });
+
+  it('every bot has its own character, so no two bots at a table look alike', () => {
+    const presets = BOTS.map((b) => b.preset);
+    expect(new Set(presets).size).toBe(BOTS.length);
+    expect(new Set(BOTS.map((b) => b.name)).size).toBe(BOTS.length);
+    for (const b of BOTS) {
+      expect(AVATAR_PRESETS).toContain(b.preset);
+      expect(botPreset(b.name)).toBe(b.preset);
+    }
+    expect(AVATAR_PRESETS).toContain(botPreset('Bot')); // any other name still gets a character
+    expect(botPreset('Bot')).toBe(botPreset('Bot'));
   });
 
   it('a profile change must change something and nothing else', () => {

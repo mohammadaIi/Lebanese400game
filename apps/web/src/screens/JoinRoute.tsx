@@ -5,6 +5,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { errorText } from '../hud/ui';
 import { client, RequestError } from '../net/client';
 import { toast, useApp } from '../net/store';
+import { takeReturn } from '../net/auth';
+import { ChooseUsername } from './Account';
 import { Welcome } from './Welcome';
 
 /**
@@ -21,13 +23,14 @@ export function JoinRoute({ watch = false }: { watch?: boolean }) {
   const parsed = RoomCodeSchema.safeParse(code);
 
   useEffect(() => {
-    if (!session || started.current) return;
+    if (!session || session.needsUsername || started.current) return;
     if (!parsed.success) {
       toast(t('errors.ROOM_NOT_FOUND'), 'error');
       nav('/', { replace: true });
       return;
     }
     started.current = true;
+    takeReturn(); // we are where the invite pointed
     client.connect();
     client.resetRoom();
     const c = parsed.data;
@@ -44,6 +47,7 @@ export function JoinRoute({ watch = false }: { watch?: boolean }) {
   }, [session, parsed.success, parsed.data, watch, nav, t]);
 
   if (!session) return <Welcome />;
+  if (session.needsUsername) return <ChooseUsername />;
 
   if (offerWatch) {
     return (

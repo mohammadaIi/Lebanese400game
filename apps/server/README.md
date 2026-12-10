@@ -22,6 +22,15 @@ Copy `.env.example` → `.env`. In production `DATABASE_URL` and `JWT_SECRET` ar
 | `GET /health` | Liveness + number of rooms |
 | `POST /auth/guest` `{ displayName }` | Guest login → `{ token, user }` (rate-limited 20/min/IP) |
 | `GET /rooms/:code` | Public lobby preview for invite links (no hidden data) |
+| `POST /auth/session` `{ accessToken, guestToken? }` | Accounts (D29): checks the Supabase token, returns a game session; the device's guest becomes the account (D30) |
+| `GET /me` · `GET /me/profile` · `GET /me/matches?before=` | My account, stats and match history (game token required) |
+| `PATCH /me` `{ username?, avatar? }` | Choose/change the unique username (D31) or a preset picture |
+| `PUT /me/photo` (image/jpeg\|png\|webp, ≤ 200 KB) | Profile photo for accounts (bytes are checked) |
+| `DELETE /me` | Delete the account (profile, photo, Supabase login) |
+| `GET /users/:username` · `/users/:username/matches` | Public profile — nothing private |
+| `GET /photos/:userId?v=` | Profile photos (`nosniff`, sandboxed) |
+
+Accounts need the owner's Supabase project — see [`docs/SETUP-ACCOUNTS.md`](../../docs/SETUP-ACCOUNTS.md). Without `SUPABASE_URL`, only guest play is offered.
 
 ## Socket.IO
 
