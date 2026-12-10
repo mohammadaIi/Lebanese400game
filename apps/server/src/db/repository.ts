@@ -3,7 +3,18 @@
  * room); a failing database never stops a live match.
  */
 import type { GameEvent, MatchResult, RoundResult, Seat } from '@l400/engine';
-import { matchXp, type MatchOutcome, type MatchSummary, type NotificationKind, type PlayerRef, type PlayerStats } from '@l400/shared';
+import {
+  type AchievementFacts,
+  emptyFacts,
+  matchXp,
+  type MatchOutcome,
+  type MatchSummary,
+  type NotificationKind,
+  type PlayerRef,
+  type PlayerStats,
+  type RankedTotals,
+  streaks,
+} from '@l400/shared';
 
 export interface UserRecord {
   id: string;
@@ -43,6 +54,10 @@ export interface PlayerFinalStats {
   bidsMade: number;
   bidsBroken: number;
   botTakeovers: number;
+  /** D39 — the biggest bid this seat made (not broken); 0 = none. */
+  bestBidMade: number;
+  /** D39 — times this seat played the Ace of Hearts. */
+  aceOfHearts: number;
 }
 
 export interface FinishedMatchRecord {
@@ -170,8 +185,32 @@ export interface SocialRepository {
   markNotificationsRead(userId: string, at: Date): Promise<void>;
 }
 
+// ---------------------------------------------------------------------------
+// Rankings and achievements (Phase 5c, D38–D40)
+// ---------------------------------------------------------------------------
+
+export interface StoredAchievement {
+  id: string;
+  at: Date;
+  matchId: string | null;
+}
+
+export interface RankingRepository {
+  /**
+   * D38 — ranked wins and games of every listed account (a username, not a guest, not deleted)
+   * in matches completed since `since` (null = all time) with at least one other human (D32).
+   * Only players with at least one ranked win; in no particular order.
+   */
+  rankedTotals(since: Date | null): Promise<RankedTotals[]>;
+  /** D39 — totals over the matches this player finished at the table (a match they left gives nothing). */
+  achievementFacts(userId: string): Promise<AchievementFacts>;
+  achievements(userId: string): Promise<StoredAchievement[]>;
+  /** Stores the badges not stored yet and returns those (each badge is unlocked once). */
+  unlockAchievements(userId: string, ids: readonly string[], matchId: string | null, at: Date): Promise<string[]>;
+}
+
 /** Everything the game server stores. */
-export type Store = MatchRepository & AccountRepository & SocialRepository;
+export type Store = MatchRepository & AccountRepository & SocialRepository & RankingRepository;
 
 /** Search results order (D34): the exact name first, then shorter names, then alphabetical. */
 export function bySearchRank(prefix: string) {
@@ -189,11 +228,51 @@ export function outcomeOf(result: MatchResult, team: 0 | 1, left: boolean): Matc
 }
 
 export function emptyStats(): PlayerStats {
-  return { games: 0, wins: 0, losses: 0, ties: 0, winRate: 0, bidsMade: 0, bidsBroken: 0 };
+  return { games: 0, wins: 0, losses: 0, ties: 0, winRate: 0, bidsMade: 0, bidsBroken: 0, bidRate: 0, streak: 0, bestStreak: 0 };
 }
 
 export function finishStats(s: PlayerStats): PlayerStats {
-  return { ...s, winRate: s.games ? Math.round((s.wins / s.games) * 100) : 0 };
+  const bids = s.bidsMade + s.bidsBroken;
+  return { ...s, winRate: s.games ? Math.round((s.wins / s.games) * 100) : 0, bidRate: bids ? Math.round((s.bidsMade / bids) * 100) : 0 };
+}
+
+/** One of a player's completed matches, oldest first — what stats and badges are counted from. */
+export interface CompletedRow {
+  outcome: MatchOutcome;
+  left: boolean;
+  bidsMade: number;
+  bidsBroken: number;
+  bestBidMade: number;
+  aceOfHearts: number;
+}
+
+/** Profile numbers (D33, D40): every completed match; leaving counts as a loss and ends a streak. */
+export function statsFrom(rows: readonly CompletedRow[]): PlayerStats {
+  const s = emptyStats();
+  for (const r of rows) {
+    s.games += 1;
+    if (r.outcome === 'win') s.wins += 1;
+    else if (r.outcome === 'tie') s.ties += 1;
+    else s.losses += 1;
+    s.bidsMade += r.bidsMade;
+    s.bidsBroken += r.bidsBroken;
+  }
+  const run = streaks(rows.map((r) => r.outcome));
+  return finishStats({ ...s, streak: run.current, bestStreak: run.best });
+}
+
+/** Badge totals (D39): only matches finished at the table count; the streak sees a match left as a loss (D40). */
+export function factsFrom(rows: readonly CompletedRow[]): AchievementFacts {
+  const f = emptyFacts();
+  for (const r of rows) {
+    if (r.left) continue;
+    f.games += 1;
+    if (r.outcome === 'win') f.wins += 1;
+    f.bestBidMade = Math.max(f.bestBidMade, r.bestBidMade);
+    f.aceOfHearts += r.aceOfHearts;
+  }
+  f.bestStreak = streaks(rows.map((r) => r.outcome)).best;
+  return f;
 }
 
 type MemoryMatch = NewMatchRecord & {
@@ -282,6 +361,7 @@ export class MemoryMatchRepository implements Store {
     for (const [k, f] of this.friendships) if (f.userId === id || f.friendId === id) this.friendships.delete(k);
     for (const [k, r] of this.requests) if (r.fromId === id || r.toId === id) this.requests.delete(k);
     this.notes = this.notes.filter((n) => n.userId !== id && n.subjectId !== id);
+    this.unlocked.delete(id); // D39: badges go with the account
   }
 
   private completedFor(userId: string) {
@@ -294,20 +374,27 @@ export class MemoryMatchRepository implements Store {
     return out;
   }
 
+  /** This player's completed matches, oldest first. */
+  private rowsFor(userId: string): CompletedRow[] {
+    return this.completedFor(userId)
+      .sort((a, b) => (a.m.finished as FinishedMatchRecord).endedAt.getTime() - (b.m.finished as FinishedMatchRecord).endedAt.getTime())
+      .map(({ m, seat, team }) => {
+        const f = m.finished as FinishedMatchRecord;
+        const left = m.leftAt[seat] !== undefined;
+        const ps = f.players.find((x) => x.seat === seat);
+        return {
+          outcome: outcomeOf(f.result as MatchResult, team, left),
+          left,
+          bidsMade: ps?.bidsMade ?? 0,
+          bidsBroken: ps?.bidsBroken ?? 0,
+          bestBidMade: ps?.bestBidMade ?? 0,
+          aceOfHearts: ps?.aceOfHearts ?? 0,
+        };
+      });
+  }
+
   async stats(userId: string): Promise<PlayerStats> {
-    const s = emptyStats();
-    for (const { m, seat, team } of this.completedFor(userId)) {
-      const f = m.finished as FinishedMatchRecord;
-      const o = outcomeOf(f.result as MatchResult, team, m.leftAt[seat] !== undefined);
-      s.games += 1;
-      if (o === 'win') s.wins += 1;
-      else if (o === 'tie') s.ties += 1;
-      else s.losses += 1;
-      const ps = f.players.find((x) => x.seat === seat);
-      s.bidsMade += ps?.bidsMade ?? 0;
-      s.bidsBroken += ps?.bidsBroken ?? 0;
-    }
-    return finishStats(s);
+    return statsFrom(this.rowsFor(userId));
   }
 
   async history(userId: string, opts: { before?: Date; limit: number }): Promise<MatchSummary[]> {
@@ -500,6 +587,48 @@ export class MemoryMatchRepository implements Store {
 
   async markNotificationsRead(userId: string, at: Date): Promise<void> {
     for (const n of this.notes) if (n.userId === userId && !n.readAt) n.readAt = at;
+  }
+
+  // -------------------------------------------------------------------------
+  // Rankings and achievements (Phase 5c)
+  // -------------------------------------------------------------------------
+
+  readonly unlocked = new Map<string, Map<string, StoredAchievement>>();
+
+  async rankedTotals(since: Date | null): Promise<RankedTotals[]> {
+    const totals = new Map<string, RankedTotals>();
+    for (const m of this.matches.values()) {
+      const f = m.finished;
+      if (f?.status !== 'completed' || !f.result || (since && f.endedAt < since)) continue;
+      const humans = m.players.filter((p) => !p.isBot && p.userId);
+      if (humans.length < 2) continue; // D32: only matches with at least one other human
+      for (const p of humans) {
+        const u = this.users.get(p.userId as string);
+        if (!u || u.isGuest || u.deleted || !u.username) continue;
+        const t = totals.get(u.id) ?? { userId: u.id, username: u.username, wins: 0, games: 0 };
+        t.games += 1;
+        if (outcomeOf(f.result, p.team, m.leftAt[p.seat] !== undefined) === 'win') t.wins += 1;
+        totals.set(u.id, t);
+      }
+    }
+    return [...totals.values()].filter((t) => t.wins > 0);
+  }
+
+  async achievementFacts(userId: string): Promise<AchievementFacts> {
+    return factsFrom(this.rowsFor(userId));
+  }
+
+  async achievements(userId: string): Promise<StoredAchievement[]> {
+    return [...(this.unlocked.get(userId)?.values() ?? [])].map((a) => ({ ...a }));
+  }
+
+  async unlockAchievements(userId: string, ids: readonly string[], matchId: string | null, at: Date): Promise<string[]> {
+    if (!this.users.has(userId)) return [];
+    const mine = this.unlocked.get(userId) ?? new Map<string, StoredAchievement>();
+    this.unlocked.set(userId, mine);
+    const fresh = [...new Set(ids)].filter((id) => !mine.has(id));
+    for (const id of fresh) mine.set(id, { id, at, matchId });
+    return fresh;
   }
 
   private require(matchId: string) {

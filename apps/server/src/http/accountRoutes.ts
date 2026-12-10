@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
+  achievementsView,
   checkUsername,
   DisplayNameSchema,
   type Me,
@@ -26,6 +27,7 @@ import {
 import type { SupabaseAdmin, SupabaseVerifier } from '../auth/supabase';
 import type { AuthUser, TokenService } from '../auth/tokens';
 import type { AccountRecord, Store } from '../db/repository';
+import type { RankingService } from '../rankings/RankingService';
 import type { SocialHub } from '../social/SocialHub';
 import { HttpError } from './errors';
 import { callerOf } from './session';
@@ -38,6 +40,8 @@ export interface AccountDeps {
   repo: Store;
   /** Phase 5b: welcome notification, friends told about new names, pictures and deleted accounts. */
   social?: Pick<SocialHub, 'accountCreated' | 'profileChanged' | 'relatedTo' | 'accountDeleted'>;
+  /** Phase 5c: a player's rank on each board (D38). */
+  rankings: Pick<RankingService, 'ranksOf'>;
 }
 
 function me(u: AccountRecord, email: string | null = null): Me {
@@ -53,7 +57,7 @@ export function sniffImage(b: Buffer): (typeof PHOTO_TYPES)[number] | null {
 }
 
 export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps): void {
-  const { tokens, verifier, admin, repo, social } = deps;
+  const { tokens, verifier, admin, repo, social, rankings } = deps;
 
   app.addContentTypeParser([...PHOTO_TYPES], { parseAs: 'buffer', bodyLimit: 256 * 1024 }, (_req, body, done) => done(null, body));
 
@@ -98,13 +102,22 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps): 
     return { token: await issue(u), user: me(u, identity.email), needsUsername: !u.username };
   });
 
+  /** A profile: public fields, numbers (D40), latest matches, badges (D39) and ranks (D38; guests are not ranked). */
+  async function profileOf(u: AccountRecord, recent: number): Promise<PublicProfile> {
+    const [stats, history, stored, facts, ranks] = await Promise.all([
+      repo.stats(u.id),
+      repo.history(u.id, { limit: recent }),
+      repo.achievements(u.id),
+      repo.achievementFacts(u.id),
+      u.isGuest || !u.username ? null : rankings.ranksOf(u.id),
+    ]);
+    return { user: publicUser(u), stats, recent: history, achievements: achievementsView(stored, facts), ranks };
+  }
+
   // ---- my own profile
   app.get('/me', async (req): Promise<Me> => me(await record(await caller(req))));
 
-  app.get('/me/profile', async (req): Promise<PublicProfile> => {
-    const u = await record(await caller(req));
-    return { user: publicUser(u), stats: await repo.stats(u.id), recent: await repo.history(u.id, { limit: 5 }) };
-  });
+  app.get('/me/profile', async (req): Promise<PublicProfile> => profileOf(await record(await caller(req)), 5));
 
   app.get<{ Querystring: { before?: string; limit?: string } }>('/me/matches', async (req) => {
     const u = await record(await caller(req));
@@ -182,10 +195,9 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps): 
     return u;
   }
 
-  app.get<{ Params: { username: string } }>('/users/:username', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req): Promise<PublicProfile> => {
-    const u = await byUsername(req.params.username);
-    return { user: publicUser(u), stats: await repo.stats(u.id), recent: await repo.history(u.id, { limit: 10 }) };
-  });
+  app.get<{ Params: { username: string } }>('/users/:username', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req): Promise<PublicProfile> =>
+    profileOf(await byUsername(req.params.username), 10),
+  );
 
   app.get<{ Params: { username: string }; Querystring: { before?: string; limit?: string } }>(
     '/users/:username/matches',

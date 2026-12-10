@@ -71,7 +71,8 @@ export const matches = pgTable(
     roundsPlayed: integer('rounds_played').notNull().default(0),
     decisiveRounds: integer('decisive_rounds').notNull().default(0),
   },
-  (t) => [index('matches_started_at_idx').on(t.startedAt)],
+  // D38 — weekly and monthly leaderboards read matches by when they ended
+  (t) => [index('matches_started_at_idx').on(t.startedAt), index('matches_ended_at_idx').on(t.endedAt)],
 );
 
 export const matchPlayers = pgTable(
@@ -92,6 +93,10 @@ export const matchPlayers = pgTable(
     leftAt: timestamp('left_at', { withTimezone: true }),
     /** XP this player earned from the match (D33). */
     xpEarned: integer('xp_earned').notNull().default(0),
+    /** D39 — the biggest bid this seat made (not broken) in the match; 0 = none. */
+    bestBidMade: smallint('best_bid_made').notNull().default(0),
+    /** D39 — times this seat played the Ace of Hearts (قص كبة) in the match. */
+    aceOfHearts: smallint('ace_of_hearts').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.matchId, t.seat] }), index('match_players_user_idx').on(t.userId)],
 );
@@ -181,4 +186,23 @@ export const notifications = pgTable(
     readAt: timestamp('read_at', { withTimezone: true }),
   },
   (t) => [index('notifications_user_created_idx').on(t.userId, t.createdAt)],
+);
+
+// ---------------------------------------------------------------------------
+// Achievements (Phase 5c, D39)
+// ---------------------------------------------------------------------------
+
+/** D39 — a badge a player unlocked: once, with its date and the match that earned it. */
+export const userAchievements = pgTable(
+  'user_achievements',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** A stable id from the shared catalogue, e.g. `wins-1`, `cleanWin`. */
+    achievementId: text('achievement_id').notNull(),
+    unlockedAt: timestamp('unlocked_at', { withTimezone: true }).notNull(),
+    matchId: uuid('match_id').references(() => matches.id, { onDelete: 'set null' }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.achievementId] })],
 );

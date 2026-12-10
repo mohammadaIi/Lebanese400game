@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { type MatchOutcome, type PublicUser, usernameKey } from './accounts';
+import type { AchievementId } from './achievements';
 
 /** D34, D36, D37 limits (tunable). */
 export const SOCIAL_LIMITS = {
@@ -90,7 +91,7 @@ export function searchPrefix(q: string): string | null {
 // Notifications (D37)
 // ---------------------------------------------------------------------------
 
-export const NOTIFICATION_KINDS = ['friendRequest', 'friendAccepted', 'roomInvite', 'gameInvite', 'matchResult', 'levelUp', 'welcome'] as const;
+export const NOTIFICATION_KINDS = ['friendRequest', 'friendAccepted', 'roomInvite', 'gameInvite', 'matchResult', 'levelUp', 'welcome', 'achievement'] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 export type NotificationBody =
@@ -106,7 +107,9 @@ export type NotificationBody =
   | { kind: 'matchResult'; matchId: string; result: MatchOutcome; left: boolean; team: 0 | 1; teamScores: [number, number]; xp: number }
   | { kind: 'levelUp'; level: number }
   /** A new account; `keptGuest` when the guest's matches and XP came along (D30). */
-  | { kind: 'welcome'; keptGuest: boolean };
+  | { kind: 'welcome'; keptGuest: boolean }
+  /** Badges unlocked by a match (D39) — one notification per match, in catalogue order. */
+  | { kind: 'achievement'; ids: AchievementId[]; matchId: string };
 
 export type AppNotification = NotificationBody & {
   id: string;

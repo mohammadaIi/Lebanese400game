@@ -14,7 +14,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Socket } from 'socket.io';
 import {
+  type AchievementId,
   type AppNotification,
+  isAchievementId,
   levelFor,
   type NotificationBody,
   type NotificationKind,
@@ -333,6 +335,8 @@ function split(body: NotificationBody): { subjectId: string | null; data: Record
       return { subjectId: null, data: { level: body.level } };
     case 'welcome':
       return { subjectId: null, data: { keptGuest: body.keptGuest } };
+    case 'achievement':
+      return { subjectId: null, data: { ids: body.ids, matchId: body.matchId } };
   }
 }
 
@@ -363,6 +367,11 @@ function join(n: StoredNotification, subject: PublicUser | null): AppNotificatio
       return { ...base, kind: 'levelUp', level: Number(d.level) || 1 };
     case 'welcome':
       return { ...base, kind: 'welcome', keptGuest: d.keptGuest === true };
+    case 'achievement': {
+      // badges retired from the catalogue are left out; nothing left → nothing to show
+      const ids = Array.isArray(d.ids) ? d.ids.filter((x): x is AchievementId => typeof x === 'string' && isAchievementId(x)) : [];
+      return ids.length ? { ...base, kind: 'achievement', ids, matchId: String(d.matchId ?? '') } : null;
+    }
     default:
       return null;
   }

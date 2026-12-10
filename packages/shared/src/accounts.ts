@@ -3,6 +3,8 @@
  * (later) the mobile apps. Decisions D29–D33.
  */
 import { z } from 'zod';
+import type { AchievementsView } from './achievements';
+import type { PlayerRanks } from './rankings';
 
 // ---------------------------------------------------------------------------
 // Usernames (D31): unique, Arabic or English, they are the public player ID
@@ -183,6 +185,11 @@ export interface PlayerStats {
   winRate: number;
   bidsMade: number;
   bidsBroken: number;
+  /** 0–100, rounded: made ÷ all bids (D40). */
+  bidRate: number;
+  /** Wins in a row up to the latest match, and the longest run (D40). */
+  streak: number;
+  bestStreak: number;
 }
 
 export interface MatchSummary {
@@ -206,6 +213,10 @@ export interface PublicProfile {
   user: PublicUser;
   stats: PlayerStats;
   recent: MatchSummary[];
+  /** Badges and progress (D39). */
+  achievements: AchievementsView;
+  /** Rank on each board (D38); null for guests, who are not listed. */
+  ranks: PlayerRanks | null;
 }
 
 export interface SessionResponse {

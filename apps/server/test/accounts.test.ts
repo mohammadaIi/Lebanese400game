@@ -102,7 +102,7 @@ async function finishedMatch(
     finalScores: scores,
     roundsPlayed: 6,
     decisiveRounds: 0,
-    players: players.map((p) => ({ seat: p.seat, finalScore: scores[p.seat] ?? 0, bidsMade: opts.made?.[p.seat] ?? 3, bidsBroken: opts.broken?.[p.seat] ?? 1, botTakeovers: 0 })),
+    players: players.map((p) => ({ seat: p.seat, finalScore: scores[p.seat] ?? 0, bidsMade: opts.made?.[p.seat] ?? 3, bidsBroken: opts.broken?.[p.seat] ?? 1, botTakeovers: 0, bestBidMade: 0, aceOfHearts: 0 })),
   });
 }
 
@@ -167,7 +167,8 @@ for (const [label, make] of stores) {
       // uid(1): 130 + loss 25+20 + tie 50+10 + win 100+0 = 335 ; uid(3): win 100+40 + tie 50+10 + left 0 = 200
       expect((await repo.getUser(uid(1)))?.xp).toBe(335);
       expect((await repo.getUser(uid(3)))?.xp).toBe(200);
-      expect(await repo.stats(uid(1))).toEqual({ games: 4, wins: 2, losses: 1, ties: 1, winRate: 50, bidsMade: 3 + 2 + 1 + 0, bidsBroken: 4 });
+      // D40: oldest first win, loss, tie, win → streak 1 (best 1); bids 6 made of 10 → 60 %
+      expect(await repo.stats(uid(1))).toEqual({ games: 4, wins: 2, losses: 1, ties: 1, winRate: 50, bidsMade: 3 + 2 + 1 + 0, bidsBroken: 4, bidRate: 60, streak: 1, bestStreak: 1 });
       expect(await repo.stats(uid(3))).toMatchObject({ games: 3, wins: 1, losses: 1, ties: 1 }); // left 904 → loss
     });
 

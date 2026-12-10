@@ -41,7 +41,8 @@ import {
   viewFor,
   type Viewer,
 } from '@l400/engine';
-import { BOTS, getSticker, STICKER_COOLDOWN_MS, STICKERS, type StickerId, type StickerMood } from '@l400/shared';
+import { BOTS, getSticker, type MatchFeats, STICKER_COOLDOWN_MS, STICKERS, type StickerId, type StickerMood } from '@l400/shared';
+import { bestBidMade, seatFeats } from '../achievements/feats';
 import type {
   ClientAction,
   GameSnapshot,
@@ -120,15 +121,19 @@ export interface Logger {
   error(obj: unknown, msg?: string): void;
 }
 
-/** A match was saved (completed, abandoned or restarted) — for notifications (D37). */
+/** A match was saved (completed, abandoned or restarted) — for notifications (D37), badges (D39) and rankings (D38). */
 export interface MatchRecorded {
   matchId: string;
   status: 'completed' | 'abandoned' | 'restarted';
   result: MatchResult | null;
   /** Points of team 0 (seats 0 + 2) and team 1 (seats 1 + 3). */
   teamScores: [number, number];
-  /** Humans at the table; `absent` = not there when it ended (left, or disconnected). */
-  humans: { userId: string; seat: Seat; team: 0 | 1; left: boolean; absent: boolean }[];
+  /**
+   * Humans at the table; `absent` = not there when it ended (left, or disconnected).
+   * `feats`: one-off badges of this match (empty unless completed; `friendWin` is checked later);
+   * `partnerId`: the partner, when a human who stayed to the end.
+   */
+  humans: { userId: string; seat: Seat; team: 0 | 1; left: boolean; absent: boolean; feats: MatchFeats; partnerId: string | null }[];
   /** XP earned (empty unless completed), with totals before and after. */
   awards: XpAward[];
 }
@@ -179,6 +184,8 @@ export class Room {
   private ownerAway = false;
   private abandonHandle: TimerHandle | null = null;
   private botTakeovers = [0, 0, 0, 0];
+  /** D39 — Ace of Hearts plays each player made themselves this match (not a bot playing for them). */
+  private aceOfHearts = [0, 0, 0, 0];
   private persistChain: Promise<void> = Promise.resolve();
   /** Latest spectator frame already released (never newer than now − delay). */
   private spectatorFrame: SpectatorFrame | null = null;
@@ -626,6 +633,7 @@ export class Room {
     this.matchId = this.deps.newId();
     this.restartedBy = restartedBy;
     this.botTakeovers = [0, 0, 0, 0];
+    this.aceOfHearts = [0, 0, 0, 0];
     const matchId = this.matchId;
     const players = SEATS.map((s) => {
       const o = this.seats[s] as Occupant;
@@ -749,14 +757,17 @@ export class Room {
         : ca.type === 'bid'
           ? { type: 'bid', seat, amount: ca.amount }
           : { type: 'play', seat, cardId: ca.cardId };
-    this.apply(action);
+    this.apply(action, true);
   }
 
-  private apply(action: Action): void {
+  /** `byPlayer`: the seat's own player made this move (not a bot). */
+  private apply(action: Action, byPlayer = false): void {
     const match = this.match as MatchState;
     const res = applyAction(match, action, this.deps.rng);
     if (!res.ok) throw new RoomError(res.error.code, res.error.message);
     this.match = res.state;
+    // D39 — counted before the match can end on this very card
+    if (byPlayer && action.type === 'play' && action.cardId === 'HA') this.aceOfHearts[action.seat] = (this.aceOfHearts[action.seat] ?? 0) + 1;
     this.touch();
     this.persistEvents(res.events);
     this.maybeBotReact(res.events);
@@ -1079,6 +1090,8 @@ export class Room {
       bidsMade: m.history.filter((h) => !h.broken[s]).length,
       bidsBroken: m.history.filter((h) => h.broken[s]).length,
       botTakeovers: this.botTakeovers[s] ?? 0,
+      bestBidMade: bestBidMade(m.history, s),
+      aceOfHearts: this.aceOfHearts[s] ?? 0,
     }));
     const data = {
       status,
@@ -1090,9 +1103,18 @@ export class Room {
       players,
     };
     // D37 — who was not at the table when it ended (left, or away): they get the result as a notification
+    // D39 — this match's one-off feats; a full table = four people who all stayed (no bot seat)
+    const stayed = (s: Seat): HumanOccupant | null => {
+      const o = this.seats[s] as Occupant;
+      return o.kind === 'human' && !o.left ? o : null;
+    };
+    const fullTable = SEATS.every((s) => stayed(s) !== null);
     const humans = SEATS.flatMap((s) => {
       const o = this.seats[s] as Occupant;
-      return o.kind === 'human' ? [{ userId: o.userId, seat: s, team: teamOf(s), left: o.left, absent: o.left || !o.connected }] : [];
+      if (o.kind !== 'human') return [];
+      const feats: MatchFeats = status === 'completed' && m.result ? seatFeats(m.history, m.result, s, fullTable) : {};
+      const partner = stayed(((s + 2) % 4) as Seat);
+      return [{ userId: o.userId, seat: s, team: teamOf(s), left: o.left, absent: o.left || !o.connected, feats, partnerId: partner?.userId ?? null }];
     });
     const scores = data.finalScores;
     const teamScores: [number, number] = [(scores[0] ?? 0) + (scores[2] ?? 0), (scores[1] ?? 0) + (scores[3] ?? 0)];

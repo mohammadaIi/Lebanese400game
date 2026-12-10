@@ -1,19 +1,21 @@
 import type { MatchResult, RoundResult, Seat } from '@l400/engine';
-import type { MatchSummary, NotificationKind, PlayerRef, PlayerStats } from '@l400/shared';
-import { and, desc, eq, inArray, isNotNull, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
+import type { AchievementFacts, MatchSummary, NotificationKind, PlayerRef, PlayerStats, RankedTotals } from '@l400/shared';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import {
   type AccountRecord,
   bySearchRank,
+  type CompletedRow,
   DELETED_NAME,
-  emptyStats,
+  factsFrom,
   type FinishedMatchRecord,
   type FriendRecord,
-  finishStats,
   type NewMatchRecord,
   outcomeOf,
   type RequestRecord,
+  statsFrom,
   type Store,
+  type StoredAchievement,
   type StoredEvent,
   type StoredNotification,
   type StoredPhoto,
@@ -142,6 +144,8 @@ export class DrizzleMatchRepository implements Store {
             bidsMade: p.bidsMade,
             bidsBroken: p.bidsBroken,
             botTakeovers: sql`${schema.matchPlayers.botTakeovers} + ${p.botTakeovers}`,
+            bestBidMade: p.bestBidMade,
+            aceOfHearts: p.aceOfHearts,
           })
           .where(and(eq(schema.matchPlayers.matchId, matchId), eq(schema.matchPlayers.seat, p.seat)));
       }
@@ -254,6 +258,7 @@ export class DrizzleMatchRepository implements Store {
       await tx.delete(schema.friendships).where(or(eq(schema.friendships.userId, id), eq(schema.friendships.friendId, id)));
       await tx.delete(schema.friendRequests).where(or(eq(schema.friendRequests.fromId, id), eq(schema.friendRequests.toId, id)));
       await tx.delete(schema.notifications).where(or(eq(schema.notifications.userId, id), eq(schema.notifications.subjectId, id)));
+      await tx.delete(schema.userAchievements).where(eq(schema.userAchievements.userId, id)); // D39: badges go with the account
     });
   }
 
@@ -262,30 +267,35 @@ export class DrizzleMatchRepository implements Store {
     return and(eq(schema.matchPlayers.userId, userId), eq(schema.matchPlayers.isBot, false), eq(schema.matches.status, 'completed'), isNotNull(schema.matches.outcome));
   }
 
-  async stats(userId: string): Promise<PlayerStats> {
+  /** This player's completed matches, oldest first (stats D33/D40, badges D39). */
+  private async rowsFor(userId: string): Promise<CompletedRow[]> {
     const rows = await this.db
       .select({
         team: schema.matchPlayers.team,
         left: schema.matchPlayers.leftAt,
         made: schema.matchPlayers.bidsMade,
         broken: schema.matchPlayers.bidsBroken,
+        bestBidMade: schema.matchPlayers.bestBidMade,
+        aceOfHearts: schema.matchPlayers.aceOfHearts,
         outcome: schema.matches.outcome,
         winningTeam: schema.matches.winningTeam,
       })
       .from(schema.matchPlayers)
       .innerJoin(schema.matches, eq(schema.matches.id, schema.matchPlayers.matchId))
-      .where(this.completed(userId));
-    const s = emptyStats();
-    for (const r of rows) {
-      const o = outcomeOf(resultOf(r.outcome, r.winningTeam), r.team as 0 | 1, r.left !== null);
-      s.games += 1;
-      if (o === 'win') s.wins += 1;
-      else if (o === 'tie') s.ties += 1;
-      else s.losses += 1;
-      s.bidsMade += r.made;
-      s.bidsBroken += r.broken;
-    }
-    return finishStats(s);
+      .where(this.completed(userId))
+      .orderBy(schema.matches.endedAt, schema.matches.id);
+    return rows.map((r) => ({
+      outcome: outcomeOf(resultOf(r.outcome, r.winningTeam), r.team as 0 | 1, r.left !== null),
+      left: r.left !== null,
+      bidsMade: r.made,
+      bidsBroken: r.broken,
+      bestBidMade: r.bestBidMade,
+      aceOfHearts: r.aceOfHearts,
+    }));
+  }
+
+  async stats(userId: string): Promise<PlayerStats> {
+    return statsFrom(await this.rowsFor(userId));
   }
 
   async history(userId: string, opts: { before?: Date; limit: number }): Promise<MatchSummary[]> {
@@ -492,6 +502,61 @@ export class DrizzleMatchRepository implements Store {
       .update(t)
       .set({ readAt: at })
       .where(and(eq(t.userId, userId), isNull(t.readAt)));
+  }
+
+  // -------------------------------------------------------------------------
+  // Rankings and achievements (Phase 5c, D38–D40)
+  // -------------------------------------------------------------------------
+
+  async rankedTotals(since: Date | null): Promise<RankedTotals[]> {
+    const mp = schema.matchPlayers;
+    const m = schema.matches;
+    const u = schema.users;
+    const won = sql<number>`(count(*) filter (where ${m.outcome} = 'win' and ${m.winningTeam} = ${mp.team} and ${mp.leftAt} is null))::int`;
+    const rows = await this.db
+      .select({ userId: u.id, username: u.username, games: sql<number>`count(*)::int`, wins: won })
+      .from(mp)
+      .innerJoin(m, eq(m.id, mp.matchId))
+      .innerJoin(u, eq(u.id, mp.userId))
+      .where(
+        and(
+          eq(mp.isBot, false),
+          eq(m.status, 'completed'),
+          isNotNull(m.outcome),
+          since ? gte(m.endedAt, since) : undefined,
+          // D32: at least one other human at the table
+          sql`exists (select 1 from ${mp} o where o.match_id = ${mp.matchId} and o.seat <> ${mp.seat} and not o.is_bot and o.user_id is not null)`,
+          // D38: listed accounts only
+          eq(u.isGuest, false),
+          isNull(u.deletedAt),
+          isNotNull(u.username),
+        ),
+      )
+      .groupBy(u.id, u.username)
+      .having(sql`${won} > 0`);
+    return rows.map((r) => ({ userId: r.userId, username: r.username as string, wins: Number(r.wins), games: Number(r.games) }));
+  }
+
+  async achievementFacts(userId: string): Promise<AchievementFacts> {
+    return factsFrom(await this.rowsFor(userId));
+  }
+
+  async achievements(userId: string): Promise<StoredAchievement[]> {
+    const t = schema.userAchievements;
+    const rows = await this.db.select().from(t).where(eq(t.userId, userId));
+    return rows.map((r) => ({ id: r.achievementId, at: r.unlockedAt, matchId: r.matchId }));
+  }
+
+  async unlockAchievements(userId: string, ids: readonly string[], matchId: string | null, at: Date): Promise<string[]> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return [];
+    const t = schema.userAchievements;
+    const rows = await this.db
+      .insert(t)
+      .values(unique.map((achievementId) => ({ userId, achievementId, unlockedAt: at, matchId })))
+      .onConflictDoNothing({ target: [t.userId, t.achievementId] })
+      .returning({ id: t.achievementId });
+    return unique.filter((id) => rows.some((r) => r.id === id));
   }
 }
 

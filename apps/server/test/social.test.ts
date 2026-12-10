@@ -151,7 +151,7 @@ for (const [label, make] of stores) {
         finalScores: [41, 3, 2, 1],
         roundsPlayed: 5,
         decisiveRounds: 0,
-        players: SEATS.map((s) => ({ seat: s, finalScore: 0, bidsMade: s === 0 ? 2 : 0, bidsBroken: 0, botTakeovers: 0 })),
+        players: SEATS.map((s) => ({ seat: s, finalScore: 0, bidsMade: s === 0 ? 2 : 0, bidsBroken: 0, botTakeovers: 0, bestBidMade: 0, aceOfHearts: 0 })),
       });
       await repo.createMatch({ id: matchId(1), roomCode: 'ROOMAB', startedAt: new Date(), players });
       expect(await repo.finishMatch(matchId(1), end('completed'))).toEqual([{ seat: 0, userId: a, xp: 120, before: 0, after: 120 }]);
@@ -206,7 +206,7 @@ describe('social hub', () => {
   it('abandoned and restarted matches tell nobody anything', async () => {
     const repo = new MemoryMatchRepository();
     const hub = new SocialHub({ repo, clock: new ManualClock() });
-    const humans = [{ userId: uid(1), seat: 0 as Seat, team: 0 as const, left: false, absent: true }];
+    const humans = [{ userId: uid(1), seat: 0 as Seat, team: 0 as const, left: false, absent: true, feats: {}, partnerId: null }];
     for (const status of ['abandoned', 'restarted'] as const) hub.matchRecorded({ matchId: matchId(9), status, result: null, teamScores: [0, 0], humans, awards: [] });
     await new Promise((r) => setTimeout(r, 10));
     expect(await repo.notifications(uid(1), 100)).toEqual([]);

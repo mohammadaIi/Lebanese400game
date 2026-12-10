@@ -4,14 +4,17 @@ import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Server } from 'socket.io';
 import type { MatchConfig } from '@l400/engine';
+import { AchievementService } from './achievements/AchievementService';
 import { SupabaseAdmin, SupabaseVerifier } from './auth/supabase';
 import { TokenService } from './auth/tokens';
 import type { Config } from './config';
 import type { Store } from './db/repository';
 import { registerAccountRoutes } from './http/accountRoutes';
 import { installErrorHandler } from './http/errors';
+import { registerRankingRoutes } from './http/rankingRoutes';
 import { registerRoutes } from './http/routes';
 import { registerSocialRoutes } from './http/socialRoutes';
+import { RankingService } from './rankings/RankingService';
 import { Realtime, type RealtimeOptions } from './realtime/socket';
 import { type Clock, realClock } from './rooms/clock';
 import { RoomManager } from './rooms/RoomManager';
@@ -40,6 +43,10 @@ export interface GameServer {
   tokens: TokenService;
   /** Friends' status, invitations and notifications (Phase 5b). */
   social: SocialHub;
+  /** Badges (Phase 5c, D39). */
+  achievements: AchievementService;
+  /** Leaderboards (Phase 5c, D38). */
+  rankings: RankingService;
   /** Start listening; resolves to the bound port. */
   listen(): Promise<number>;
   close(): Promise<void>;
@@ -66,6 +73,8 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
   });
   const clock = opts.clock ?? realClock;
   const social = new SocialHub({ repo: opts.repo, clock, log: app.log });
+  const achievements = new AchievementService({ repo: opts.repo, notify: (userId, body) => social.notify(userId, body), clock, log: app.log });
+  const rankings = new RankingService({ repo: opts.repo, clock });
   const realtime = new Realtime(io, tokens, app.log, social, opts.realtime);
   const manager = new RoomManager({
     clock,
@@ -76,7 +85,12 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
     newId: randomUUID,
     publicWebUrl: config.publicWebUrl,
     onChange: realtime.onRoomChange,
-    onMatchRecorded: social.matchRecorded,
+    // D37 results and level-ups, D39 badges, D38 boards refreshed
+    onMatchRecorded: (m) => {
+      social.matchRecorded(m);
+      void achievements.matchRecorded(m);
+      rankings.matchRecorded(m);
+    },
     log: app.log,
     matchConfig: opts.matchConfig,
   });
@@ -87,8 +101,9 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
     verifier: new SupabaseVerifier({ url: config.supabaseUrl, jwtSecret: config.supabaseJwtSecret }),
     admin: config.supabaseUrl && config.supabaseServiceRoleKey ? new SupabaseAdmin(config.supabaseUrl, config.supabaseServiceRoleKey) : null,
   };
-  registerAccountRoutes(app, { tokens, verifier: supabase.verifier, admin: supabase.admin, repo: opts.repo, social });
+  registerAccountRoutes(app, { tokens, verifier: supabase.verifier, admin: supabase.admin, repo: opts.repo, social, rankings });
   registerSocialRoutes(app, { tokens, repo: opts.repo, hub: social });
+  registerRankingRoutes(app, { tokens, repo: opts.repo, rankings });
 
   const sweep = setInterval(() => {
     manager.sweep();
@@ -102,6 +117,8 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
     manager,
     tokens,
     social,
+    achievements,
+    rankings,
     async listen() {
       await app.listen({ port: config.port, host: config.host });
       const addr = app.server.address();
