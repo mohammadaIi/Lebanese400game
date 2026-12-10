@@ -43,6 +43,19 @@ function jitter(key: string, amount: number): number {
   return (((h >>> 0) % 1000) / 1000 - 0.5) * 2 * amount;
 }
 
+/** The camera's screen axes and the hand's scale: card height 1 world unit = this share of the screen height. */
+function handFrame(aspect: number) {
+  const cam = cameraFor(aspect);
+  const eye = new THREE.Vector3(...cam.position);
+  const forward = new THREE.Vector3(...cam.target).sub(eye).normalize();
+  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+  const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+  const portrait = aspect < 1;
+  const cardShare = portrait ? 0.19 : 0.27; // card height as a share of screen height
+  const visibleH = 1 / cardShare; // card height is 1 world unit
+  return { cam, eye, forward, right, up, portrait, visibleH };
+}
+
 /**
  * My hand: a fan anchored to the camera so it always sits along the bottom of
  * the screen at a fixed share of its height, whatever the device shape.
@@ -50,15 +63,8 @@ function jitter(key: string, amount: number): number {
  */
 export function myHand(ids: readonly CardId[], aspect: number, selected: CardId | null, playable: ReadonlySet<CardId> | null = null): Map<CardId, Xform> {
   const out = new Map<CardId, Xform>();
-  const cam = cameraFor(aspect);
-  const eye = new THREE.Vector3(...cam.position);
-  const forward = new THREE.Vector3(...cam.target).sub(eye).normalize();
-  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-  const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+  const { cam, eye, forward, right, up, portrait, visibleH } = handFrame(aspect);
   const tanHalf = Math.tan(((cam.fov / 2) * Math.PI) / 180);
-  const portrait = aspect < 1;
-  const cardShare = portrait ? 0.19 : 0.27; // card height as a share of screen height
-  const visibleH = 1 / cardShare; // card height is 1 world unit
   const dist = visibleH / (2 * tanHalf);
   const visibleW = visibleH * aspect;
   const centre = eye
@@ -81,6 +87,18 @@ export function myHand(ids: readonly CardId[], aspect: number, selected: CardId 
     out.set(id, { p: [p.x, p.y, p.z], r: [base.x, base.y, base.z - k * (portrait ? 0.012 : 0.03)] });
   });
   return out;
+}
+
+/**
+ * Swipe to play: how far a card of my hand moves when the finger has moved
+ * (dx, dy) screen pixels — it tracks the finger exactly, and comes a little
+ * toward the viewer so it stays in front of the other cards.
+ */
+export function handDragOffset(aspect: number, dxPx: number, dyPx: number, viewportH: number): Vec3 {
+  const { forward, right, up, visibleH } = handFrame(aspect);
+  const k = visibleH / Math.max(1, viewportH);
+  const v = right.multiplyScalar(dxPx * k).addScaledVector(up, -dyPx * k).addScaledVector(forward, -0.08);
+  return [v.x, v.y, v.z];
 }
 
 /**

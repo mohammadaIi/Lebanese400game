@@ -6,12 +6,13 @@
  *   are drawn with instanced meshes to keep draw calls low on phones.
  */
 import { type CardId, type Seat, sortHand } from '@l400/engine';
-import { type ThreeEvent, useFrame } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { type ThreeEvent, useFrame, useThree } from '@react-three/fiber';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { DisplayState } from '../game/driver';
 import { backMaterial, bodyMaterial, cardGeometry, faceMaterial } from './cards3d';
-import { dealTarget, deckSlot, myHand, opponentRow, openRow, pileSlot, posOf, rowExit, trickSlot, type Xform } from './layout';
+import { classifySwipe, pastPlayLine } from './gesture';
+import { dealTarget, deckSlot, handDragOffset, myHand, opponentRow, openRow, pileSlot, posOf, rowExit, trickSlot, type Xform } from './layout';
 
 const tmpQ = new THREE.Quaternion();
 const tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -32,12 +33,46 @@ interface FaceItem {
   interactive: boolean;
 }
 
-function FaceCard({ item, atlas, speed, onTap, onSwipeUp }: { item: FaceItem; atlas: THREE.Texture; speed: number; onTap?: (id: CardId) => void; onSwipeUp?: (id: CardId) => void }) {
+/** A finger (or mouse) pressing a card of my hand. */
+interface Press {
+  pointerId: number;
+  x0: number;
+  y0: number;
+  lastY: number;
+  lastT: number;
+  /** Recent upward speed, px/ms. */
+  vy: number;
+}
+
+/** After a swipe is sent, the card waits where it was let go — this long at most if the move is refused. */
+const HOLD_MS = 1500;
+
+function FaceCard({
+  item,
+  atlas,
+  speed,
+  aspect,
+  onTap,
+  onSwipePlay,
+}: {
+  item: FaceItem;
+  atlas: THREE.Texture;
+  speed: number;
+  aspect: number;
+  onTap?: (id: CardId) => void;
+  /** Swipe to play: true when the move was sent (the card then flies on from where it was let go). */
+  onSwipePlay?: (id: CardId) => boolean;
+}) {
   const ref = useRef<THREE.Mesh>(null);
   const goalP = useMemo(() => new THREE.Vector3(), []);
   const goalQ = useMemo(() => new THREE.Quaternion(), []);
   const materials = useMemo(() => [faceMaterial(atlas, item.id), backMaterial(atlas), bodyMaterial()], [atlas, item.id]);
-  const down = useRef<{ y: number } | null>(null);
+  const viewportH = useThree((st) => st.size.height);
+  const press = useRef<Press | null>(null);
+  /** Where the finger has taken the card (world units, added to its place in the hand). */
+  const drag = useMemo(() => new THREE.Vector3(), []);
+  const heldSince = useRef<number | null>(null);
+  const [ready, setReady] = useState(false); // letting go now plays the card
 
   // start where the card comes from (e.g. the player's hand) on first mount
   useEffect(() => {
@@ -52,39 +87,79 @@ function FaceCard({ item, atlas, speed, onTap, onSwipeUp }: { item: FaceItem; at
 
   useEffect(() => {
     const mat = materials[0] as THREE.MeshStandardMaterial;
-    mat.color.setScalar(item.dim ? 0.38 : 1);
-    mat.emissive.set(item.selected ? '#ffb43a' : '#000000');
-    mat.emissiveIntensity = item.selected ? 0.22 : 0;
-  }, [item.dim, item.selected, materials]);
+    const glow = item.selected || ready;
+    mat.color.setScalar(item.dim && !ready ? 0.38 : 1);
+    mat.emissive.set(glow ? '#ffb43a' : '#000000');
+    mat.emissiveIntensity = ready ? 0.32 : glow ? 0.22 : 0;
+  }, [item.dim, item.selected, ready, materials]);
 
   useFrame((_, dt) => {
     const m = ref.current;
     if (!m) return;
+    // a sent swipe: stay where let go until the card leaves my hand (or the move was refused)
+    if (heldSince.current !== null && (!item.interactive || performance.now() - heldSince.current > HOLD_MS)) {
+      heldSince.current = null;
+      drag.set(0, 0, 0);
+    }
+    const following = press.current !== null || heldSince.current !== null;
     goalP.set(...item.target.p);
+    if (following || drag.lengthSq() > 0) goalP.add(drag);
     quatOf(item.target, goalQ);
-    const k = 1 - Math.exp(-dt * 13 * speed);
+    const k = 1 - Math.exp(-dt * (following ? 40 : 13 * speed));
     const dist = m.position.distanceTo(goalP);
     m.position.lerp(goalP, k);
-    if (dist > 0.05) m.position.y += Math.min(0.5, dist * 0.18) * k; // gentle arc while flying
+    if (!following && dist > 0.05) m.position.y += Math.min(0.5, dist * 0.18) * k; // gentle arc while flying
     m.quaternion.slerp(goalQ, k);
     const sc = m.scale.x + ((item.target.s ?? 1) - m.scale.x) * k;
     m.scale.setScalar(sc);
   });
 
+  const end = (e: ThreeEvent<PointerEvent>, cancelled: boolean) => {
+    const p = press.current;
+    if (!p || e.pointerId !== p.pointerId) return;
+    e.stopPropagation();
+    press.current = null;
+    setReady(false);
+    const dx = e.nativeEvent.clientX - p.x0;
+    const dy = e.nativeEvent.clientY - p.y0;
+    const result = cancelled ? 'cancel' : classifySwipe({ dx, dy, vy: p.vy, viewportH });
+    if (result === 'play' && onSwipePlay?.(item.id)) {
+      heldSince.current = performance.now();
+      return;
+    }
+    drag.set(0, 0, 0); // back into the hand
+    if (result === 'tap') onTap?.(item.id);
+  };
+
   const handlers = item.interactive
     ? {
         onPointerDown: (e: ThreeEvent<PointerEvent>) => {
           e.stopPropagation();
-          down.current = { y: e.nativeEvent.clientY };
+          if (press.current) return;
+          // keep this card's pointer even when the finger leaves it while sliding up
+          (e.target as unknown as Element).setPointerCapture(e.pointerId);
+          const { clientX: x, clientY: y } = e.nativeEvent;
+          press.current = { pointerId: e.pointerId, x0: x, y0: y, lastY: y, lastT: performance.now(), vy: 0 };
+          heldSince.current = null;
         },
-        onPointerUp: (e: ThreeEvent<PointerEvent>) => {
+        onPointerMove: (e: ThreeEvent<PointerEvent>) => {
+          const p = press.current;
+          if (!p || e.pointerId !== p.pointerId) return;
           e.stopPropagation();
-          const d = down.current;
-          down.current = null;
-          if (!d) return;
-          if (e.nativeEvent.clientY - d.y < -40) onSwipeUp?.(item.id);
-          else onTap?.(item.id);
+          const { clientX: x, clientY: y } = e.nativeEvent;
+          const now = performance.now();
+          const inst = (p.lastY - y) / Math.max(1, now - p.lastT);
+          p.vy = p.vy * 0.4 + inst * 0.6;
+          p.lastY = y;
+          p.lastT = now;
+          const dx = x - p.x0;
+          const dy = y - p.y0;
+          drag.set(...handDragOffset(aspect, dx, Math.min(dy, 40), viewportH));
+          const past = pastPlayLine(dx, dy, viewportH);
+          if (past !== ready) setReady(past);
         },
+        onPointerUp: (e: ThreeEvent<PointerEvent>) => end(e, false),
+        onPointerCancel: (e: ThreeEvent<PointerEvent>) => end(e, true),
       }
     : {};
 
@@ -183,7 +258,8 @@ export interface CardsLayerProps {
   playable: Set<CardId> | null;
   canDeal: boolean;
   onCardTap: (id: CardId) => void;
-  onCardSwipe: (id: CardId) => void;
+  /** Swipe to play: true when the move was sent. */
+  onCardSwipe: (id: CardId) => boolean;
   onDeckTap: () => void;
 }
 
@@ -246,7 +322,7 @@ export function CardsLayer({ display, atlas, aspect, selected, playable, canDeal
   return (
     <group>
       {faces.map((f) => (
-        <FaceCard key={f.id} item={f} atlas={atlas} speed={display.speed} onTap={onCardTap} onSwipeUp={onCardSwipe} />
+        <FaceCard key={f.id} item={f} atlas={atlas} speed={display.speed} aspect={aspect} onTap={onCardTap} onSwipePlay={onCardSwipe} />
       ))}
       <Backs items={backs} atlas={atlas} speed={display.speed} />
       {display.dealing && <DealAnimation display={display} atlas={atlas} />}

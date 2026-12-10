@@ -90,6 +90,8 @@ export function TableCanvas({ quality, ...props }: Props) {
   const dpr: [number, number] = q === 'low' ? [1, 1] : q === 'medium' ? [1, 1.5] : [1, 2];
   return (
     <Canvas
+      // the table owns every touch: a swipe on a card must never scroll or zoom the page
+      style={{ touchAction: 'none' }}
       data-testid="table-canvas"
       dpr={dpr}
       shadows={q === 'high'}

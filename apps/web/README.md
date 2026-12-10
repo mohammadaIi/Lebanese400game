@@ -29,4 +29,7 @@ unlocked, so it is heard everywhere.
 ## Playing a card
 
 My legal cards rise; the others are dimmed. Tap a card to select it (its name, e.g. "قص كبة", appears), tap
-again — or swipe up / double-click — to play it. The dealer taps the glowing deck to deal.
+again (or double-click) to play it — or **swipe it up toward the table**: the card follows the finger, glows
+gold once letting go will play it, and flies on to the table from there. Let go earlier, or slide sideways
+or down, and it slides back into the hand (`table/gesture.ts` holds the thresholds). The dealer taps the
+glowing deck to deal.

@@ -76,6 +76,17 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
     void send({ type: 'play', cardId: id });
   }
 
+  /** Swipe to play (owner, 2026-12-01): same checks as a tap; true when the move was sent. */
+  function onCardSwipe(id: CardId): boolean {
+    if (!playable) return false; // not my turn — the card slides back
+    if (!playable.has(id)) {
+      toast(t('errors.MUST_FOLLOW_SUIT'));
+      return false;
+    }
+    play(id);
+    return true;
+  }
+
   function onCardTap(id: CardId) {
     if (!playable) return;
     if (!playable.has(id)) {
@@ -121,7 +132,7 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
           playable={playable}
           canDeal={canDeal}
           onCardTap={onCardTap}
-          onCardSwipe={(id) => playable?.has(id) && play(id)}
+          onCardSwipe={onCardSwipe}
           onDeckTap={() => void send({ type: 'deal' })}
         />
       </div>

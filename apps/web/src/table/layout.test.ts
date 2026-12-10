@@ -2,7 +2,7 @@ import { DECK, sortHand } from '@l400/engine';
 import { describe, expect, it } from 'vitest';
 import { faceSpec, UNO_COLORS } from './cardArt';
 import * as THREE from 'three';
-import { cameraFor, myHand, opponentRow, pileSlot, posOf, rowExit, trickSlot, type Xform } from './layout';
+import { cameraFor, handDragOffset, myHand, opponentRow, pileSlot, posOf, rowExit, trickSlot, type Xform } from './layout';
 
 describe('card faces (D19 pure UNO style)', () => {
   it('52 distinct faces with the confirmed colours and symbols', () => {
@@ -43,6 +43,36 @@ describe('table layout (spec §11.2)', () => {
       const playable = new Set([ids[0]!]);
       const withPlayable = myHand(ids, aspect, null, playable);
       expect(withPlayable.get(ids[0]!)!.p[1]).toBeGreaterThan(withPlayable.get(ids[1]!)!.p[1] - 0.01);
+    }
+  });
+
+  it('swipe to play: a dragged card follows the finger exactly, on phones and desktop', () => {
+    for (const [W, H] of [
+      [1280, 760],
+      [390, 664],
+      [360, 780],
+    ] as const) {
+      const aspect = W / H;
+      const c = cameraFor(aspect);
+      const cam = new THREE.PerspectiveCamera(c.fov, aspect, 0.1, 100);
+      cam.position.set(...c.position);
+      cam.lookAt(new THREE.Vector3(...c.target));
+      cam.updateMatrixWorld();
+      const screen = (v: THREE.Vector3) => {
+        const p = v.clone().project(cam);
+        return [((p.x + 1) / 2) * W, ((1 - p.y) / 2) * H];
+      };
+      const ids = sortHand(DECK.slice(0, 13).map((d) => d.cardId));
+      const card = new THREE.Vector3(...myHand(ids, aspect, null).get(ids[6]!)!.p);
+      const [x0, y0] = screen(card);
+      for (const [dx, dy] of [
+        [0, -120],
+        [40, -80],
+      ] as const) {
+        const [x1, y1] = screen(card.clone().add(new THREE.Vector3(...handDragOffset(aspect, dx, dy, H))));
+        expect(x1! - x0!).toBeCloseTo(dx, -1); // within a few pixels
+        expect(y1! - y0!).toBeCloseTo(dy, -1);
+      }
     }
   });
 

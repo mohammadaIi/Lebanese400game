@@ -327,6 +327,77 @@ async function main(): Promise<void> {
       return `${tricks} tricks played by two browsers in room ${code}`;
     });
 
+    await check('swipe to play: sliding a card up toward the table plays it (mouse on desktop, touch on an iPhone); short or sideways slides do not', async () => {
+      const played = (p: Page) => {
+        const ids: string[] = [];
+        p.on('websocket', (ws: Page) =>
+          ws.on('framereceived', (f: { payload: unknown }) => {
+            for (const m of String(f.payload).matchAll(/"type":"cardPlayed","seat":\d,"cardId":"(\w+)"/g)) ids.push(m[1]!);
+          }),
+        );
+        return ids;
+      };
+      const myTurnToPlay = async (p: Page) => {
+        await playUntil(p, async () => Boolean((await gameAttr(p))?.playable), 120_000);
+        return (await gameAttr(p))!.playable!.split(',');
+      };
+      // the visible top-left corner of a card in my hand (cards overlap in the fan)
+      const spot = (p: Page, id: string) =>
+        p.evaluate((n: string) => window.__l400Scene?.project(n, [-0.25, 0.3, 0.01]) ?? null, `card-${id}`) as Promise<{ x: number; y: number }>;
+
+      // desktop, mouse
+      const { page: d, watch: dw } = await newPage(browser, { size: [1000, 640] });
+      const dPlayed = played(d);
+      await login(d, 'Swiper');
+      await createRoom(d);
+      await d.getByTestId('fill-bots').click();
+      await sleep(200);
+      await d.getByTestId('start').click();
+      const card = (await myTurnToPlay(d))[0]!;
+      const drag = async (dx: number, dy: number) => {
+        const s = await spot(d, card);
+        await d.mouse.move(s.x, s.y);
+        await d.mouse.down();
+        await d.mouse.move(s.x + dx, s.y + dy, { steps: 10 });
+        await d.mouse.up();
+        await sleep(1200);
+      };
+      await drag(0, -20); // too short
+      await drag(160, -15); // sideways, as when browsing the hand
+      if (dPlayed.includes(card)) throw new Error('a short or sideways slide must not play the card');
+      if (!(await gameAttr(d))?.playable?.split(',').includes(card)) throw new Error('the card should still be in my hand');
+      await drag(10, -150);
+      await d.waitForFunction(() => document.querySelector('[data-testid=game]')?.getAttribute('data-playable') === '', null, { timeout: 5_000 }).catch(() => {});
+      if (!dPlayed.includes(card)) throw new Error(`swiping ${card} up should have played it`);
+
+      // iPhone, real touch events
+      const { page: ph, watch: pw } = await newPage(browser, { mobile: true, lang: 'ar' });
+      const pPlayed = played(ph);
+      await login(ph, 'لاعب');
+      await createRoom(ph);
+      await ph.getByTestId('fill-bots').click();
+      await sleep(200);
+      await ph.getByTestId('start').click();
+      const tcard = (await myTurnToPlay(ph))[0]!;
+      const s = await spot(ph, tcard);
+      const cdp = await ph.context().newCDPSession(ph);
+      const touch = (type: string, x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+      await touch('touchStart', s.x, s.y);
+      for (let i = 1; i <= 10; i++) {
+        await touch('touchMove', s.x, s.y - i * 12);
+        await sleep(16);
+      }
+      await touch('touchEnd', s.x, s.y - 120);
+      for (let i = 0; i < 50 && !pPlayed.includes(tcard); i++) await sleep(100);
+      if (!pPlayed.includes(tcard)) throw new Error(`a touch swipe on ${tcard} should have played it`);
+
+      const errs = [...dw.errors, ...pw.errors].filter((e) => !/GPU stall|THREE\.Clock|WebGL/.test(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      await d.context().close();
+      await ph.context().close();
+      return `mouse: 20 px and sideways slides kept ${card}, a 150 px swipe played it; touch: a swipe played ${tcard}`;
+    });
+
     await check('restart (D28): only the host has the button; after confirming, both players start over at round 1, 0:0', async () => {
       const { page: a, watch: aw } = await newPage(browser, { size: [800, 500] });
       await login(a, 'Host');

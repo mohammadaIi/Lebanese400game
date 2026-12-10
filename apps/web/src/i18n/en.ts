@@ -64,7 +64,7 @@ export const en = {
     bidTotal: 'Total so far: {{total}} — needs 13',
     redeal: 'Total {{total}} is under 13 — redeal',
     accepted: 'Bids total {{total}} — play!',
-    tapToPlay: 'Tap a card, tap again to play',
+    tapToPlay: 'Tap a card twice, or swipe it up, to play',
     trickTo: '{{name}} takes the trick',
     round: 'Round {{n}}',
     decisive: 'Decisive round',
