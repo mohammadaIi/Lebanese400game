@@ -15,7 +15,10 @@ import {
 } from '@l400/shared';
 import { create } from 'zustand';
 import { call } from './api';
-import { isGuest, useApp } from './store';
+import { isGuest, type Session, useApp } from './store';
+
+/** Friends are for accounts that have chosen their username (D31, D34) — a new account may still be choosing it. */
+export const hasFriends = (s: Session | null): boolean => !isGuest(s) && !!s?.user.username && !s.needsUsername;
 
 interface SocialState {
   /** Accounts only; null until loaded (and always for guests). */
@@ -43,7 +46,7 @@ const requestFrom = (userId: string) => (n: AppNotification) => n.kind === 'frie
 
 export const social = {
   async loadFriends(): Promise<void> {
-    if (isGuest(useApp.getState().session)) {
+    if (!hasFriends(useApp.getState().session)) {
       useSocial.setState({ friends: null });
       return;
     }

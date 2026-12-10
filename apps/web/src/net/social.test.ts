@@ -21,7 +21,7 @@ const overview = (): FriendsOverview => ({
 beforeEach(() => {
   vi.useFakeTimers();
   call.mockClear();
-  useApp.setState({ session: { token: 't', user: { id: 'me', displayName: 'me', isGuest: false } } });
+  useApp.setState({ session: { token: 't', user: { id: 'me', displayName: 'me', isGuest: false, username: 'me' } } });
   useSocial.setState({ friends: null, notes: [], unread: 0, popups: [] });
 });
 afterEach(() => vi.useRealTimers());
@@ -97,6 +97,13 @@ describe('friends & notifications store (D34–D37)', () => {
     expect(useSocial.getState().notes).toEqual([]);
     expect(useSocial.getState().unread).toBe(0);
     expect(useSocial.getState().friends?.friends).toHaveLength(2);
+  });
+
+  it('a new account still choosing its username asks for no friends list (the server would refuse)', async () => {
+    useApp.setState({ session: { token: 'n', user: { id: 'new', displayName: 'new', isGuest: false, username: null }, needsUsername: true } });
+    await social.loadFriends();
+    expect(call).not.toHaveBeenCalled();
+    expect(useSocial.getState().friends).toBeNull();
   });
 
   it('guests have no friends list; signing out starts clean', async () => {
