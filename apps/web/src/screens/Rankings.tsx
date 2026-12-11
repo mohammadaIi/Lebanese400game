@@ -36,6 +36,8 @@ function useBoard(period: RankPeriod, scope: RankScope, attempt = 0): Leaderboar
       live = false;
     };
   }, [period, scope, attempt, token]);
+  // right after switching tabs (before the effect runs) the previous tab's board is still here: never show it as this one
+  if (board && board !== 'failed' && (board.period !== period || board.scope !== scope)) return null;
   return board;
 }
 
