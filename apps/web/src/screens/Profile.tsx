@@ -1,14 +1,15 @@
 /**
- * Player profile (brief §12.2, Phase 5a): picture, username (the public player
- * ID), level and XP, numbers and match history — nothing private.
- * On my own profile: change picture (12 characters or a photo) and username.
+ * Player profile (brief §12.2, Phases 5a and 5c): picture, username (the public
+ * player ID), level and XP, ranks, numbers, badges and match history — nothing
+ * private. On my own profile: change picture (12 characters or a photo) and username.
  */
-import { AVATAR_PRESETS, type MatchSummary, type PublicProfile, usernameKey } from '@l400/shared';
+import { ACHIEVEMENTS, AVATAR_PRESETS, type MatchSummary, type PublicProfile, usernameKey } from '@l400/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { SettingsButton } from '../App';
-import { LevelBar, MatchRow, StatTiles } from '../hud/profileParts';
+import { AchievementGrid } from '../hud/achievements';
+import { LevelBar, MatchRow, RanksStrip, StatTiles } from '../hud/profileParts';
 import { Bell, FriendButton } from '../hud/social';
 import { Avatar, errorText, Modal } from '../hud/ui';
 import { api } from '../net/api';
@@ -95,6 +96,7 @@ export function Profile({ own = false }: { own?: boolean }) {
               </p>
             )}
             <LevelBar xp={u.xp} />
+            {data?.ranks && <RanksStrip ranks={data.ranks} />}
           </div>
           {mine ? (
             <button className="btn btn-ghost" onClick={() => setEditing(true)} data-testid="edit-profile">
@@ -108,6 +110,17 @@ export function Profile({ own = false }: { own?: boolean }) {
       {data && (
         <section className="panel p-4">
           <StatTiles stats={data.stats} full />
+        </section>
+      )}
+      {data && (
+        <section className="panel space-y-3 p-4" data-testid="achievements-section">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-black">🏅 {t('achievements.title')}</h2>
+            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-sm font-black" dir="ltr" data-testid="achievements-count">
+              {data.achievements.unlocked.length} / {ACHIEVEMENTS.length}
+            </span>
+          </div>
+          <AchievementGrid view={data.achievements} />
         </section>
       )}
       {data && (

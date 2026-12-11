@@ -1,5 +1,5 @@
-/** Pieces shared by the dashboard and the profile page (Phase 5a). */
-import { levelFor, type MatchSummary, type PlayerRef, type PlayerStats } from '@l400/shared';
+/** Pieces shared by the dashboard and the profile page (Phases 5a and 5c). */
+import { levelFor, type MatchSummary, type PlayerRanks, type PlayerRef, type PlayerStats, RANK_PERIODS } from '@l400/shared';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import { Avatar, botAvatar, ltr } from './ui';
@@ -24,25 +24,68 @@ export function LevelBar({ xp, compact = false }: { xp: number; compact?: boolea
   );
 }
 
+/** [test id, number, label, small line under it] */
+type Tile = [string, string | number, string, string?];
+
+/** The dashboard shows four numbers (with the win streak, D40); the profile shows them all. */
 export function StatTiles({ stats, full = false }: { stats: PlayerStats; full?: boolean }) {
   const { t } = useTranslation();
-  const tiles: [string, string | number, string][] = [
-    ['games', stats.games, t('profile.games')],
-    ['wins', stats.wins, t('profile.wins')],
-    ['losses', stats.losses, t('profile.losses')],
-    ['winrate', `${stats.winRate}%`, t('profile.winRate')],
-  ];
-  if (full) tiles.push(['ties', stats.ties, t('profile.ties')], ['made', stats.bidsMade, t('profile.bidsMade')], ['broken', stats.bidsBroken, t('profile.bidsBroken')]);
+  const streak: Tile = ['streak', stats.streak, t('profile.streak'), t('profile.bestStreak', { n: stats.bestStreak })];
+  const tiles: Tile[] = full
+    ? [
+        ['games', stats.games, t('profile.games')],
+        ['wins', stats.wins, t('profile.wins')],
+        ['losses', stats.losses, t('profile.losses')],
+        ['ties', stats.ties, t('profile.ties')],
+        ['winrate', `${stats.winRate}%`, t('profile.winRate')],
+        streak,
+        ['made', stats.bidsMade, t('profile.bidsMade')],
+        ['broken', stats.bidsBroken, t('profile.bidsBroken')],
+        ['bidrate', `${stats.bidRate}%`, t('profile.bidRate')],
+      ]
+    : [['games', stats.games, t('profile.games')], ['wins', stats.wins, t('profile.wins')], ['winrate', `${stats.winRate}%`, t('profile.winRate')], streak];
   return (
-    <div className="grid grid-cols-4 gap-2">
-      {tiles.map(([key, value, label]) => (
+    <div className={`grid gap-2 ${full ? 'grid-cols-3' : 'grid-cols-4'}`}>
+      {tiles.map(([key, value, label, sub]) => (
         <div key={key} className="rounded-2xl bg-black/30 p-2 text-center" data-testid={`stat-${key}`}>
           <div className="text-2xl font-black" dir="ltr">
             {value}
           </div>
           <div className="text-xs opacity-75">{label}</div>
+          {sub && (
+            <div className="text-[11px] opacity-60" data-testid={`stat-${key}-sub`}>
+              {sub}
+            </div>
+          )}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** D38: the player's rank on each board ("This week · #1"), or "Not ranked yet". */
+export function RanksStrip({ ranks }: { ranks: PlayerRanks }) {
+  const { t } = useTranslation();
+  const ranked = RANK_PERIODS.filter((p) => ranks[p] !== null);
+  return (
+    <div className="flex flex-wrap justify-center gap-1.5 sm:justify-start" data-testid="ranks-strip">
+      {ranked.length === 0 ? (
+        <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold opacity-80" data-testid="not-ranked">
+          🏆 {t('rankings.notRanked')}
+        </span>
+      ) : (
+        ranked.map((p) => (
+          <Link
+            key={p}
+            to={p === 'week' ? '/rankings' : `/rankings?period=${p}`}
+            className="rounded-full bg-gold/15 px-2.5 py-0.5 text-xs font-bold text-gold transition hover:bg-gold/25"
+            data-testid={`rank-${p}`}
+            data-rank={ranks[p] ?? ''}
+          >
+            🏆 {t(`rankings.periods.${p}`)} · {t('rankings.rank', { n: ranks[p] })}
+          </Link>
+        ))
+      )}
     </div>
   );
 }

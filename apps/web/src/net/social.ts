@@ -149,7 +149,8 @@ export const socialEvents = {
       unread: s.unread + (n.read ? 0 : 1),
       popups: [...s.popups, n].slice(-3),
     }));
-    setTimeout(() => social.dismiss(n.id), isActionable(n) ? POPUP_MS.action : POPUP_MS.plain);
+    // invitations and new badges stay on screen a little longer
+    setTimeout(() => social.dismiss(n.id), isActionable(n) || n.kind === 'achievement' ? POPUP_MS.action : POPUP_MS.plain);
   },
 
   removed(info: { id: string }): void {

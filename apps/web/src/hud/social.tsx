@@ -3,13 +3,14 @@
  * the bell and its list, live pop-ups, the dashboard card, "invite friends"
  * and the friend button on profiles.
  */
-import type { AppNotification, Friend, PresenceStatus, PublicUser, RoomSnapshot } from '@l400/shared';
+import { achievementById, type AppNotification, type Friend, type PresenceStatus, type PublicUser, type RoomSnapshot } from '@l400/shared';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { client, RequestError } from '../net/client';
 import { relationOf, social, useSocial } from '../net/social';
 import { isGuest, toast, useApp } from '../net/store';
+import { badgeName } from './badges';
 import { Avatar, errorText, isolate, ltr, Modal } from './ui';
 
 function failed(t: (k: string) => string, err: unknown): void {
@@ -88,7 +89,7 @@ function ago(iso: string, lang: string): string {
   return rtf.format(Math.round(s / 86_400), 'day');
 }
 
-const ICON: Partial<Record<AppNotification['kind'], string>> = { levelUp: '⭐', welcome: '👋' };
+const ICON: Partial<Record<AppNotification['kind'], string>> = { levelUp: '⭐', welcome: '👋', achievement: '🏅' };
 
 /**
  * One notification: who, what, when — and its buttons (accept, join, watch).
@@ -155,6 +156,19 @@ function NoteItem({ n, fresh = false, onDone }: { n: AppNotification; fresh?: bo
     case 'welcome':
       text = t(n.keptGuest ? 'notify.welcomeKept' : 'notify.welcome');
       break;
+    case 'achievement': {
+      // D39: one notification per match lists the new badges — show the first, and how many more
+      const first = achievementById(n.ids[0] ?? '');
+      if (first) icon = first.icon;
+      const badge = first ? isolate(badgeName(t, first)) : '';
+      text = n.ids.length > 1 ? t('notify.achievementMore', { name: badge, n: n.ids.length - 1 }) : t('notify.achievement', { name: badge });
+      actions = (
+        <button className="btn btn-ghost !px-3 !py-1 text-sm" onClick={() => go('/me')} data-testid="note-badges">
+          🏅 {t('notify.seeBadges')}
+        </button>
+      );
+      break;
+    }
   }
   return (
     <div className="flex items-start gap-3" data-testid="note" data-kind={n.kind}>

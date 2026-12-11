@@ -9,6 +9,7 @@ import { Dashboard } from './screens/Dashboard';
 import { Friends } from './screens/Friends';
 import { JoinRoute } from './screens/JoinRoute';
 import { Profile } from './screens/Profile';
+import { Rankings } from './screens/Rankings';
 import { RoomRoute } from './screens/RoomRoute';
 import { Welcome } from './screens/Welcome';
 
@@ -24,6 +25,7 @@ export function App() {
         <Route path="/u/:username" element={<Profile />} />
         <Route path="/me" element={session ? <Profile own /> : <Navigate to="/" replace />} />
         <Route path="/friends" element={session && !session.needsUsername ? <Friends /> : <Navigate to="/" replace />} />
+        <Route path="/rankings" element={session && !session.needsUsername ? <Rankings /> : <Navigate to="/" replace />} />
         <Route path="/join/:code" element={<JoinRoute />} />
         <Route path="/watch/:code" element={<JoinRoute watch />} />
         <Route path="/room/:code" element={session ? <RoomRoute /> : <Navigate to="/" replace />} />

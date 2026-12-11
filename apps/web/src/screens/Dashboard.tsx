@@ -1,6 +1,7 @@
 /**
- * Main dashboard (brief §12.1, Phases 5a–5b): who I am (picture, name, level, XP),
- * my numbers, my latest matches, the ways into a game, my friends and the bell.
+ * Main dashboard (brief §12.1, Phases 5a–5c): who I am (picture, name, level, XP),
+ * my numbers, my latest matches, the ways into a game, my friends, this week's
+ * ranking and the bell.
  */
 import { type PublicProfile, RoomCodeSchema } from '@l400/shared';
 import { useEffect, useState } from 'react';
@@ -15,6 +16,7 @@ import { accountsEnabled } from '../net/auth';
 import { client, RequestError } from '../net/client';
 import { isGuest, toast, useApp } from '../net/store';
 import { isolate } from '../hud/ui';
+import { RankingCard } from './Rankings';
 import { Logo } from './Welcome';
 
 export function Dashboard() {
@@ -122,6 +124,8 @@ export function Dashboard() {
       </section>
 
       {!guest && <FriendsCard />}
+
+      <RankingCard />
 
       <section className="panel space-y-3 p-4">
         <h2 className="font-black">{t('profile.stats')}</h2>

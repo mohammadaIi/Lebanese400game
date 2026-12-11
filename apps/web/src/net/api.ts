@@ -2,7 +2,7 @@
  * Phase 5a — accounts and profiles over HTTP (game server).
  * The game session token goes in `Authorization`; the server decides who you are.
  */
-import type { MatchSummary, Me, PublicProfile, SessionResponse } from '@l400/shared';
+import type { Leaderboard, MatchSummary, Me, PublicProfile, RankPeriod, RankScope, SessionResponse } from '@l400/shared';
 import { client, RequestError, SERVER_URL } from './client';
 import { setSession, useApp } from './store';
 
@@ -61,6 +61,8 @@ export const api = {
     return r.user;
   },
   deleteAccount: () => call<void>('/me', { method: 'DELETE' }),
+  /** D38: ranked wins this week / month / all time, for everyone or my friends and me. */
+  leaderboard: (period: RankPeriod, scope: RankScope = 'all') => call<Leaderboard>(`/leaderboard?period=${period}&scope=${scope}`),
 };
 
 /** Where a player's photo is served (versioned, so browsers may cache it forever). */
