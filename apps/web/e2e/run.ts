@@ -13,7 +13,10 @@
  *  6. Accounts (D29–D33), swipe to play, restart (D28), stickers (D26).
  *  7. Friends & notifications (D34–D37): two accounts — look-alike search, request → pop-up + bell → accept,
  *     live status without a room code, lobby invitation → Join → seated, silent removal.
- * Screenshots: desktop, phone (Arabic), spectator, lobby, friends (Arabic phone + English desktop).
+ *  8. Rankings & achievements (D38–D40): two accounts finish a ranked match through the UI — badge pop-ups,
+ *     the winner #1 this week and the loser not ranked, friends board, badges, ranks and streaks on profiles.
+ * Screenshots: desktop, phone (Arabic), spectator, lobby, friends, rankings and badges (Arabic phone + English desktop).
+ * E2E_ONLY=<text> runs only the checks whose name contains it, e.g. E2E_ONLY=rankings.
  */
 import { type ChildProcess, execSync, spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -132,6 +135,29 @@ async function createRoom(page: Page): Promise<string> {
   await page.getByTestId('lobby').waitFor();
   return (await page.getByTestId('room-code').textContent()).trim();
 }
+
+/** A new account through the sign-up form (the dev-fast server's stand-in for Supabase Auth), ending on the dashboard. */
+async function signUp(p: Page, email: string, username: string): Promise<void> {
+  await p.goto(`${BASE}/?e2e=1&fast=1`);
+  await p.getByTestId('mode-signup').click();
+  await p.getByTestId('email-input').fill(email);
+  await p.getByTestId('password-input').fill('long-enough-9');
+  await p.getByTestId('account-submit').click();
+  await p.getByTestId('username-input').waitFor({ timeout: 15_000 });
+  await p.getByTestId('username-input').fill(username);
+  await p.getByTestId('username-save').click();
+  await p.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+}
+
+/** Fails with `what` when the promise takes longer than `ms`. */
+function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  return Promise.race([promise, sleep(ms).then((): never => {
+    throw new Error(`timed out: ${what}`);
+  })]);
+}
+
+/** Invisible direction marks (isolates) removed, for comparing text. */
+const plain = (s: string | null) => (s ?? '').replace(/[⁦-⁩]/g, '').trim();
 
 async function gameAttr(page: Page): Promise<Record<string, string | null> | null> {
   return page.evaluate(() => {
@@ -615,17 +641,6 @@ async function main(): Promise<void> {
       const digits = String(Date.now()).slice(-6);
       const nameA = `sami_${digits}`;
       const nameB = `أمل_${digits}`;
-      const signUp = async (p: Page, email: string, username: string) => {
-        await p.goto(`${BASE}/?e2e=1&fast=1`);
-        await p.getByTestId('mode-signup').click();
-        await p.getByTestId('email-input').fill(email);
-        await p.getByTestId('password-input').fill('long-enough-9');
-        await p.getByTestId('account-submit').click();
-        await p.getByTestId('username-input').waitFor({ timeout: 15_000 });
-        await p.getByTestId('username-input').fill(username);
-        await p.getByTestId('username-save').click();
-        await p.getByTestId('dashboard').waitFor({ timeout: 15_000 });
-      };
       const waitStatus = (p: Page, username: string, status: string) =>
         p.waitForFunction(
           ({ u, s }: { u: string; s: string }) => document.querySelector(`[data-testid="friend-${u}"] [data-testid=friend-status]`)?.getAttribute('data-status') === s,
@@ -724,6 +739,157 @@ async function main(): Promise<void> {
       if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
       for (const p of [a, b]) await p.context().close();
       return `«امل» found «${nameB}»; request → pop-up + bell 2 → accepted (bell cleared); B online → in a room (no code leaked); invite → Join → seated in ${code}; removal silent; A's notes: ${after.join(', ')}; B's: ${notesB.join(', ')}`;
+    });
+
+    await check('rankings & achievements (D38–D40): two accounts finish a ranked match; badge pop-ups; the winner is #1 this week, the loser not ranked; badges, ranks and streaks on the profiles', async () => {
+      const digits = String(Date.now()).slice(-6);
+      const names = { a: `rank_${digits}`, b: `نجم_${digits}` };
+      const { page: a, watch: aw } = await newPage(browser, { size: [1100, 760] });
+      const { page: b, watch: bw } = await newPage(browser, { mobile: true, lang: 'ar' });
+      await signUp(a, `rank_${digits}@example.com`, names.a);
+      await signUp(b, `star_${digits}@example.com`, names.b);
+      // new accounts are not ranked yet (D38)
+      for (const p of [a, b]) {
+        await p.getByTestId('my-rank').waitFor({ timeout: 10_000 });
+        if (await p.getByTestId('my-rank').getAttribute('data-rank')) throw new Error('a new account should not be ranked');
+      }
+
+      // a ranked match (D32): A (seat 0) against B (seat 1), each with a bot partner, both playing through the UI
+      const code = await createRoom(a);
+      await b.goto(`${BASE}/join/${code}?e2e=1&fast=1`);
+      await b.getByTestId('lobby').waitFor({ timeout: 20_000 });
+      await b.getByTestId('ready').click();
+      await a.getByTestId('fill-bots').click();
+      await sleep(300);
+      await a.getByTestId('start').click();
+      // a pop-up can come and go while the other player is still stepping, so watch for it from the start
+      const popup = (p: Page, shot: string): Promise<string> => {
+        const pop = p.locator('[data-testid=note-popup][data-kind=achievement]').first();
+        const seen = pop.waitFor({ timeout: 20 * 60_000 }).then(async () => {
+          const text = plain(await pop.textContent());
+          await sleep(700); // let it finish appearing
+          await p.screenshot({ path: path.join(OUT, shot) });
+          return text;
+        });
+        seen.catch(() => {}); // awaited below
+        return seen;
+      };
+      const pops = [popup(a, 'badge-popup.png'), popup(b, 'badge-popup-ar.png')] as const;
+      const deadline = Date.now() + 14 * 60_000;
+      const done = { a: false, b: false };
+      while (Date.now() < deadline && !(done.a && done.b)) {
+        const ra = done.a ? 'end' : await step(a);
+        const rb = done.b ? 'end' : await step(b);
+        done.a = ra === 'end';
+        done.b = rb === 'end';
+        if (ra !== 'acted' && rb !== 'acted') await sleep(80);
+      }
+      if (!(done.a && done.b)) throw new Error('the match did not finish in time');
+      const outcome = { a: await a.getByTestId('match-end').getAttribute('data-outcome'), b: await b.getByTestId('match-end').getAttribute('data-outcome') };
+      const tie = outcome.a === 'tie';
+      if (tie ? outcome.b !== 'tie' : outcome.a === outcome.b) throw new Error(`opponents cannot both get "${outcome.a}"/"${outcome.b}"`);
+
+      // D39: everyone who finished gets one notification for the match — at least "Table regular" (first match)
+      const [popA, popB] = await within(Promise.all(pops), 20_000, 'badge pop-ups after the match');
+      if (!popA.includes('Table regular')) throw new Error(`A's badge pop-up: "${popA}"`);
+      if (!popB.includes('ابن الطاولة')) throw new Error(`B's badge pop-up: "${popB}"`);
+
+      const [winner, loser] = outcome.a === 'win' ? [a, b] : [b, a];
+      const [winnerName, loserName] = outcome.a === 'win' ? [names.a, names.b] : [names.b, names.a];
+      for (const p of [a, b]) {
+        await p.getByTestId('back-home').click();
+        await p.getByTestId('dashboard').waitFor({ timeout: 20_000 });
+      }
+      const streakIs = (p: Page, n: number) =>
+        p.waitForFunction((v: string) => document.querySelector('[data-testid=stat-streak] div')?.textContent === v, String(n), { timeout: 15_000 });
+      const myRankIs = (p: Page, rank: string) =>
+        p.waitForFunction((r: string) => document.querySelector('[data-testid=my-rank]')?.getAttribute('data-rank') === r, rank, { timeout: 15_000 });
+
+      // dashboard (D38, D40): this week's rank and the win streak
+      if (tie) {
+        for (const p of [a, b]) {
+          await myRankIs(p, '');
+          await streakIs(p, 0);
+        }
+      } else {
+        await myRankIs(winner, '1');
+        await myRankIs(loser, '');
+        await streakIs(winner, 1);
+        await streakIs(loser, 0);
+      }
+
+      // rankings page: the winner on top (highlighted); the loser, with no ranked win, is not listed
+      for (const p of [a, b]) {
+        await p.getByTestId('rankings-link').click();
+        await p.locator('[data-testid=leaderboard][data-loaded="1"]').waitFor({ timeout: 15_000 });
+        if (tie) {
+          if (await p.locator('[data-testid=rank-row][data-me="1"]').count()) throw new Error('after a tie neither player has a ranked win');
+          continue;
+        }
+        const top = p.locator('[data-testid=rank-row]').first();
+        if ((await top.getAttribute('data-username')) !== winnerName || (await top.getAttribute('data-rank')) !== '1') throw new Error(`#1 should be ${winnerName}, got ${await top.getAttribute('data-username')}`);
+        if ((await top.getAttribute('data-me')) !== (p === winner ? '1' : '0')) throw new Error('my own row should be highlighted, and only mine');
+        if (await p.locator(`[data-testid=rank-row][data-username="${loserName}"]`).count()) throw new Error('the loser has no ranked win and must not be listed');
+      }
+      if (!tie) await loser.getByTestId('not-ranked').waitFor({ timeout: 5_000 });
+      await sleep(400);
+      await a.screenshot({ path: path.join(OUT, 'rankings-desktop.png') });
+      await b.screenshot({ path: path.join(OUT, 'rankings-ar.png') });
+      // all time, and my friends only (A has none: just A, or nobody)
+      await a.getByTestId('period-all').click();
+      await a.locator('[data-testid=leaderboard][data-period=all][data-loaded="1"]').waitFor({ timeout: 15_000 });
+      await a.getByTestId('scope-friends').click();
+      await a.locator('[data-testid=leaderboard][data-period=all][data-scope=friends][data-loaded="1"]').waitFor({ timeout: 15_000 });
+      const friendsRows = await a.locator('[data-testid=rank-row]').evaluateAll((els: HTMLElement[]) => els.map((e) => e.dataset.username));
+      if (friendsRows.join() !== (outcome.a === 'win' ? names.a : '')) throw new Error(`friends board for A: ${friendsRows.join() || 'empty'}`);
+
+      // profiles (D39, D40): badges, ranks and streak — public, so the loser can see the winner's
+      const badgesOf = (p: Page) => p.locator('[data-testid=achievements] [data-unlocked="1"]').evaluateAll((els: HTMLElement[]) => els.map((e) => e.dataset.testid!.slice(4)));
+      for (const p of [a, b]) {
+        await p.getByTestId('rankings-back').click();
+        await p.getByTestId('profile-card').click();
+        await p.getByTestId('achievements-section').waitFor({ timeout: 15_000 });
+        if ((await p.getByTestId('ach-played-1').getAttribute('data-unlocked')) !== '1') throw new Error('"Table regular" (first match) should be unlocked');
+      }
+      const won = tie ? [] : await badgesOf(winner);
+      if (!tie) {
+        if (!won.includes('wins-1')) throw new Error(`the winner's badges: ${won.join(', ')}`);
+        await winner.getByTestId('rank-week').filter({ hasText: '1' }).waitFor({ timeout: 5_000 });
+        if ((await winner.getByTestId('rank-week').getAttribute('data-rank')) !== '1') throw new Error('the winner should be #1 this week on the profile');
+        await winner.getByTestId('ach-wins-1').click();
+        if ((await winner.getByTestId('ach-detail-status').getAttribute('data-unlocked')) !== '1') throw new Error('badge details should say unlocked');
+        await sleep(300);
+        await winner.screenshot({ path: path.join(OUT, winner === a ? 'badge-detail.png' : 'badge-detail-ar.png') });
+        await winner.getByTestId('ach-detail').getByLabel('close').click();
+      }
+      const lost = tie ? [a, b] : [loser];
+      for (const p of lost) {
+        if ((await p.getByTestId('ach-wins-1').getAttribute('data-unlocked')) !== '0') throw new Error('no win yet: "Winner" should be locked');
+        if (plain(await p.getByTestId('ach-wins-1').getByTestId('ach-progress').textContent()) !== '0/1') throw new Error('"Winner" should show 0/1');
+        await p.getByTestId('ranks-strip').getByTestId('not-ranked').waitFor({ timeout: 5_000 });
+      }
+      await a.getByTestId('achievements-section').scrollIntoViewIfNeeded();
+      await a.getByTestId('achievements-section').screenshot({ path: path.join(OUT, 'achievements-desktop.png') });
+      await b.getByTestId('achievements-section').scrollIntoViewIfNeeded();
+      await sleep(300);
+      await b.screenshot({ path: path.join(OUT, 'achievements-ar.png') });
+      if (!tie) {
+        await loser.goto(`${BASE}/u/${encodeURIComponent(winnerName)}?e2e=1&fast=1`);
+        await loser.getByTestId('achievements-section').waitFor({ timeout: 15_000 });
+        if ((await loser.getByTestId('ach-wins-1').getAttribute('data-unlocked')) !== '1') throw new Error("the winner's badges should be public");
+        if (await loser.getByTestId('edit-profile').count()) throw new Error("someone else's profile must not be editable");
+      }
+
+      // the bell keeps the badge notification
+      await winner.getByTestId('bell').click();
+      await winner.getByTestId('notifications').locator('[data-kind=achievement]').waitFor({ timeout: 10_000 });
+
+      const errs = [...aw.errors, ...bw.errors].filter((e) => !/GPU stall|THREE\.Clock|WebGL|404/.test(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      for (const p of [a, b]) await p.context().close();
+      return tie
+        ? `the match ended in a tie: pop-ups «${popA}» / «${popB}»; nobody ranked; "Table regular" unlocked, "Winner" 0/1 for both`
+        : `${winnerName} won → #1 this week, streak 1, badges ${won.join(', ')}; ${loserName} not ranked, streak 0, "Winner" 0/1; pop-ups «${popA}» / «${popB}»; friends board and public profile checked`;
     });
   } finally {
     await browser.close();

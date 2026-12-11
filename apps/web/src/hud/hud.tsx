@@ -244,12 +244,14 @@ export function MatchEnd({ room, display, onHome }: { room: RoomSnapshot; displa
   const r = display.result;
   if (!r) return null;
   let title = t('game.tie');
+  // my result (a spectator has none) — also read by the end-to-end tests
+  const mine = display.viewerSeat === null ? 'watch' : r.outcome !== 'win' ? 'tie' : teamOf(display.viewerSeat) === r.winningTeam ? 'win' : 'loss';
   if (r.outcome === 'win') {
     if (display.viewerSeat === null) title = t('game.teamWins', { n: r.winningTeam + 1 });
-    else title = teamOf(display.viewerSeat) === r.winningTeam ? t('game.youWin') : t('game.youLose');
+    else title = mine === 'win' ? t('game.youWin') : t('game.youLose');
   }
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-4" data-testid="match-end">
+    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/55 p-4" data-testid="match-end" data-outcome={mine}>
       <div className="panel pop w-full max-w-md bg-night-900/95 p-5 text-center">
         <p className="text-sm uppercase tracking-widest opacity-70">{t('game.matchOver')}</p>
         <h2 className="my-2 text-3xl font-black text-gold">{title}</h2>

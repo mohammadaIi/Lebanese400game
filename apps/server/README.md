@@ -27,7 +27,8 @@ Copy `.env.example` → `.env`. In production `DATABASE_URL` and `JWT_SECRET` ar
 | `PATCH /me` `{ username?, avatar? }` | Choose/change the unique username (D31) or a preset picture |
 | `PUT /me/photo` (image/jpeg\|png\|webp, ≤ 200 KB) | Profile photo for accounts (bytes are checked) |
 | `DELETE /me` | Delete the account (profile, photo, Supabase login) |
-| `GET /users/:username` · `/users/:username/matches` | Public profile — nothing private |
+| `GET /users/:username` · `/users/:username/matches` | Public profile — nothing private: level, stats with win streaks and bid success (D40), badges with progress (D39), rank this week / month / all time (D38) |
+| `GET /leaderboard?period=week\|month\|all&scope=all\|friends` | Ranked wins (D38): top 100 + my row; weeks start Monday 00:00 and months on the 1st, Beirut time. Any session; `friends` is for accounts (`403 GUEST_NOT_ALLOWED`); 60/min |
 | `GET /photos/:userId?v=` | Profile photos (`nosniff`, sandboxed) |
 | `GET /friends` | Friends (D34) with their status (D35), requests waiting for me and mine |
 | `GET /friends/search?q=` | Accounts by username, look-alikes match (D31): ≥ 2 letters, ≤ 10 results, public fields + relation |
@@ -79,6 +80,10 @@ sequence, so replays and double-clicks are rejected (`STALE_SEQ` triggers an aut
 - Owner must name a new owner to leave; if the owner drops, ownership passes after 30 s to the next connected human on their left.
 - Spectators need the owner's approval and see all four hands; they cannot act.
 - No human connected → the match pauses; abandoned after 10 minutes.
+- **Rankings** (D38): a completed match with at least one other human is ranked; only accounts with a username are
+  listed. Boards are cached for 60 s and refreshed when a ranked match is saved.
+- **Badges** (D39): checked when a match is saved — every completed match counts (bots included); a player who left
+  earns nothing; each badge is stored once (`user_achievements`) and announced in **one** notification per match.
 
 ## Security
 
