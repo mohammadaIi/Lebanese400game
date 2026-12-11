@@ -832,6 +832,11 @@ async function main(): Promise<void> {
         if (await p.locator(`[data-testid=rank-row][data-username="${loserName}"]`).count()) throw new Error('the loser has no ranked win and must not be listed');
       }
       if (!tie) await loser.getByTestId('not-ranked').waitFor({ timeout: 5_000 });
+      // close the match's pop-ups (result, level, badges) so they don't cover the board in the screenshots
+      for (const p of [a, b]) {
+        const close = p.locator('[data-testid=note-popup] button[aria-label=close]');
+        for (let i = 0; i < 6 && (await close.count()); i++) await close.first().click().catch(() => {});
+      }
       await sleep(400);
       await a.screenshot({ path: path.join(OUT, 'rankings-desktop.png') });
       await b.screenshot({ path: path.join(OUT, 'rankings-ar.png') });
