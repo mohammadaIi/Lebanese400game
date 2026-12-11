@@ -32,6 +32,14 @@ and a bell with live pop-ups:
 
 ![Inviting a friend from the lobby](docs/screenshots/friends-invite.jpg)
 
+Rankings and achievements (Phase 5c, D38–D40): ranked wins this week (from Monday, Beirut time), this month and
+of all time, for everyone or just friends; 20 badges with bronze · silver · gold tiers and progress bars, announced
+by one pop-up per match; win streaks and bid success on every profile:
+
+| Rankings | Badges (Arabic) | New badge pop-up |
+|---|---|---|
+| ![Rankings](docs/screenshots/rankings-desktop.jpg) | ![Badges, Arabic](docs/screenshots/achievements-ar.jpg) | ![Badge pop-up](docs/screenshots/badge-popup.jpg) |
+
 ## Repository layout
 
 ```
