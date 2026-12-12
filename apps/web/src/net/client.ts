@@ -4,6 +4,7 @@
  * server snapshots to the store and the game driver.
  */
 import {
+  type AccountSettings,
   type Ack,
   type ApiError,
   type AppNotification,
@@ -17,6 +18,7 @@ import {
   type StickerId,
 } from '@l400/shared';
 import { io, type Socket } from 'socket.io-client';
+import { accountSettings } from './accountSettings';
 import { socialEvents } from './social';
 import { type Session, setSession, useApp } from './store';
 
@@ -70,6 +72,7 @@ class GameClient {
       if (this.hadConnection) void this.rejoin();
       this.hadConnection = true;
       socialEvents.connected();
+      void accountSettings.load(); // changes made elsewhere while we were away
     });
     socket.on('disconnect', () => useApp.setState({ connection: 'offline' }));
     socket.on('connect_error', (err) => {
@@ -103,6 +106,7 @@ class GameClient {
     socket.on('notify:new', (n: AppNotification) => socialEvents.added(n));
     socket.on('notify:removed', (info: { id: string }) => socialEvents.removed(info));
     socket.on('notify:read', () => socialEvents.read());
+    socket.on('me:settings', (settings: AccountSettings) => accountSettings.received(settings));
   }
 
   /** After the session changes (signed in, new name or picture): reconnect with the new token. */

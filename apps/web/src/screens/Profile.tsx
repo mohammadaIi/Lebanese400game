@@ -10,8 +10,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { SettingsButton } from '../App';
 import { AchievementGrid } from '../hud/achievements';
 import { LevelBar, MatchRow, RanksStrip, StatTiles } from '../hud/profileParts';
+import { OpenSettingsButton } from '../hud/settings';
 import { Bell, FriendButton } from '../hud/social';
 import { Avatar, errorText, Modal } from '../hud/ui';
+import { useAccountSettings } from '../net/accountSettings';
 import { api } from '../net/api';
 import { RequestError } from '../net/client';
 import { squarePhoto } from '../net/photo';
@@ -31,6 +33,8 @@ export function Profile({ own = false }: { own?: boolean }) {
   const [older, setOlder] = useState<MatchSummary[]>([]);
   const [done, setDone] = useState(false);
   const [editing, setEditing] = useState(false);
+  // D42: I hid myself from the rankings — my profile shows no ranks, and says why
+  const hiddenFromRankings = useAccountSettings((s) => s.settings?.privacy.rankings === false);
 
   const load = useCallback(() => {
     setMissing(false);
@@ -47,9 +51,9 @@ export function Profile({ own = false }: { own?: boolean }) {
     if (!mine || !data) return;
     // I changed my name: follow it to its new address (the old one no longer finds me) — that reloads the page
     if (!own && myName && myName !== username) nav(`/u/${encodeURIComponent(myName)}`, { replace: true });
-    else load(); // my picture changed
+    else load(); // my picture changed, or I hid myself from the rankings (or showed myself again)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.user.avatar, myName]);
+  }, [session?.user.avatar, myName, hiddenFromRankings]);
 
   async function more() {
     const all = [...(data?.recent ?? []), ...older];
@@ -97,13 +101,19 @@ export function Profile({ own = false }: { own?: boolean }) {
             )}
             <LevelBar xp={u.xp} />
             {data?.ranks && <RanksStrip ranks={data.ranks} />}
+            {mine && data && !data.ranks && hiddenFromRankings && (
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start" data-testid="rankings-hidden">
+                <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold opacity-85">🙈 {t('rankings.hidden')}</span>
+                <OpenSettingsButton tab="privacy" className="text-xs underline opacity-80" />
+              </div>
+            )}
           </div>
           {mine ? (
             <button className="btn btn-ghost" onClick={() => setEditing(true)} data-testid="edit-profile">
               ✏️ {t('profile.edit')}
             </button>
           ) : (
-            <FriendButton user={u} />
+            <FriendButton user={u} acceptsRequests={data?.acceptsRequests} />
           )}
         </section>
       )}

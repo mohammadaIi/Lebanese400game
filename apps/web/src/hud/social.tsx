@@ -329,8 +329,8 @@ export function RemoveFriendDialog({ user, onClose }: { user: PublicUser; onClos
   );
 }
 
-/** Profile: add / requested / accept / friends ✓ (remove after a confirmation). */
-export function FriendButton({ user }: { user: PublicUser }) {
+/** Profile: add / requested / accept / friends ✓ (remove after a confirmation) — or "not taking requests" (D42). */
+export function FriendButton({ user, acceptsRequests = true }: { user: PublicUser; acceptsRequests?: boolean }) {
   const { t } = useTranslation();
   const session = useApp((s) => s.session);
   const friends = useSocial((s) => s.friends);
@@ -357,6 +357,12 @@ export function FriendButton({ user }: { user: PublicUser }) {
       <button className="btn btn-primary" disabled={busy} onClick={() => void run(() => social.accept(user.id))} data-testid="friend-state" data-relation="incoming">
         ✔ {t('friends.acceptRequest')}
       </button>
+    );
+  if (rel === 'none' && !acceptsRequests)
+    return (
+      <span className="rounded-full bg-white/10 px-3 py-1.5 text-sm font-bold opacity-80" data-testid="friend-state" data-relation="closed">
+        🚫 {t('friends.notAccepting')}
+      </span>
     );
   if (rel === 'outgoing')
     return (

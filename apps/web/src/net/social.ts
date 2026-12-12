@@ -14,6 +14,7 @@ import {
   sortFriends,
 } from '@l400/shared';
 import { create } from 'zustand';
+import { useAccountSettings } from './accountSettings';
 import { call } from './api';
 import { isGuest, type Session, useApp } from './store';
 
@@ -144,13 +145,15 @@ export const socialEvents = {
 
   added(n: AppNotification): void {
     if (useSocial.getState().notes.some((x) => x.id === n.id)) return;
+    // D41: with pop-ups off, a new notification only goes to the list (and the bell count)
+    const popup = useAccountSettings.getState().settings?.notify.popups !== false;
     useSocial.setState((s) => ({
       notes: [n, ...s.notes].slice(0, 100),
       unread: s.unread + (n.read ? 0 : 1),
-      popups: [...s.popups, n].slice(-3),
+      popups: popup ? [...s.popups, n].slice(-3) : s.popups,
     }));
     // invitations and new badges stay on screen a little longer
-    setTimeout(() => social.dismiss(n.id), isActionable(n) || n.kind === 'achievement' ? POPUP_MS.action : POPUP_MS.plain);
+    if (popup) setTimeout(() => social.dismiss(n.id), isActionable(n) || n.kind === 'achievement' ? POPUP_MS.action : POPUP_MS.plain);
   },
 
   removed(info: { id: string }): void {

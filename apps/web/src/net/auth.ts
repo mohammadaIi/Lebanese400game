@@ -113,6 +113,23 @@ export async function setNewPassword(password: string): Promise<void> {
   await finishSignIn();
 }
 
+export type SignInMethod = 'email' | 'google' | 'apple';
+
+/**
+ * D43 — how I sign in, shown only to me: the email and the method, from the sign-in
+ * service's own session on this device (our game server never stores the email).
+ */
+export async function signInInfo(): Promise<{ email: string | null; method: SignInMethod | null; hasPassword: boolean } | null> {
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  const user = data.session?.user;
+  if (!user) return null;
+  const meta = user.app_metadata as { provider?: string; providers?: string[] } | undefined;
+  const providers = meta?.providers ?? (meta?.provider ? [meta.provider] : []);
+  const known = (p: string | undefined): SignInMethod | null => (p === 'email' || p === 'google' || p === 'apple' ? p : null);
+  return { email: user.email ?? null, method: known(meta?.provider) ?? known(providers[0]), hasPassword: providers.includes('email') };
+}
+
 export async function signOut(): Promise<void> {
   await supabase?.auth.signOut().catch(() => {});
   client.disconnect();

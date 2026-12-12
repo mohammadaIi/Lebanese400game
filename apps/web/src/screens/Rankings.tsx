@@ -2,14 +2,17 @@
  * Rankings (Phase 5c, D38): ranked wins — matches completed with at least one
  * other human — this week, this month or all time; everyone, or my friends and
  * me. Only accounts are listed; guests can look. Plus the dashboard's card.
+ * A player can hide from every board (D42); they are told so here.
  */
 import { type Leaderboard, type LeaderboardRow, RANK_PERIODS, RANK_SCOPES, type RankPeriod, type RankScope } from '@l400/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { SettingsButton } from '../App';
+import { OpenSettingsButton } from '../hud/settings';
 import { Bell } from '../hud/social';
 import { Avatar } from '../hud/ui';
+import { useAccountSettings } from '../net/accountSettings';
 import { api } from '../net/api';
 import { accountsEnabled } from '../net/auth';
 import { client } from '../net/client';
@@ -20,10 +23,13 @@ const MEDAL = ['🥇', '🥈', '🥉'];
 /** Load a board; null while loading, 'failed' when the server did not answer. */
 function useBoard(period: RankPeriod, scope: RankScope, attempt = 0): Leaderboard | null | 'failed' {
   const token = useApp((s) => s.session?.token);
+  // D42: hiding from (or showing in) the rankings changes the boards at once
+  const visible = useAccountSettings((s) => s.settings?.privacy.rankings ?? true);
   const [board, setBoard] = useState<Leaderboard | null | 'failed'>(null);
   useEffect(() => {
     let live = true;
-    setBoard(null);
+    // a retry shows the loading rows; a board being refreshed stays until the new one comes (another tab's never shows, below)
+    setBoard((b) => (b === 'failed' ? null : b));
     api
       .leaderboard(period, scope)
       .then((b) => {
@@ -35,7 +41,7 @@ function useBoard(period: RankPeriod, scope: RankScope, attempt = 0): Leaderboar
     return () => {
       live = false;
     };
-  }, [period, scope, attempt, token]);
+  }, [period, scope, attempt, token, visible]);
   // right after switching tabs (before the effect runs) the previous tab's board is still here: never show it as this one
   if (board && board !== 'failed' && (board.period !== period || board.scope !== scope)) return null;
   return board;
@@ -162,6 +168,16 @@ export function Rankings() {
         </div>
       )}
 
+      {loaded?.hidden && (
+        <div className="panel flex flex-wrap items-center justify-between gap-3 border-gold/60 p-3" data-testid="rankings-hidden">
+          <div className="min-w-0">
+            <p className="text-sm font-bold">🙈 {t('rankings.hidden')}</p>
+            <p className="text-xs opacity-75">{t('rankings.hiddenHint')}</p>
+          </div>
+          <OpenSettingsButton tab="privacy" />
+        </div>
+      )}
+
       <section className="panel space-y-1.5 p-2 sm:p-3" data-testid="leaderboard" data-period={period} data-scope={scope} data-loaded={loaded ? '1' : '0'}>
         {board === 'failed' ? (
           <div className="space-y-3 p-4 text-center">
@@ -202,7 +218,7 @@ export function Rankings() {
         )}
       </section>
 
-      {loaded && !loaded.me && !guest && loaded.rows.length > 0 && (
+      {loaded && !loaded.me && !guest && !loaded.hidden && loaded.rows.length > 0 && (
         <p className="text-center text-sm opacity-80" data-testid="not-ranked">
           {t('rankings.notRankedHint')}
         </p>
@@ -230,8 +246,19 @@ export function RankingCard() {
         </Link>
       </div>
       {loaded && (
-        <p className={`rounded-2xl px-3 py-2 text-sm font-bold ${me ? 'bg-gold/15 text-gold' : 'bg-white/5 opacity-80'}`} data-testid="my-rank" data-rank={me?.rank ?? ''}>
-          {me ? t('rankings.myRank', { rank: t('rankings.rank', { n: me.rank }) }) : guest ? t('rankings.guest') : t('rankings.notRankedHint')}
+        <p
+          className={`rounded-2xl px-3 py-2 text-sm font-bold ${me ? 'bg-gold/15 text-gold' : 'bg-white/5 opacity-80'}`}
+          data-testid="my-rank"
+          data-rank={me?.rank ?? ''}
+          data-hidden={loaded.hidden ? '1' : '0'}
+        >
+          {me
+            ? t('rankings.myRank', { rank: t('rankings.rank', { n: me.rank }) })
+            : guest
+              ? t('rankings.guest')
+              : loaded.hidden
+                ? `🙈 ${t('rankings.hidden')}`
+                : t('rankings.notRankedHint')}
         </p>
       )}
       {loaded && loaded.rows.length > 0 && (

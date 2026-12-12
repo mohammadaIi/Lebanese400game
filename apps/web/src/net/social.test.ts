@@ -1,4 +1,4 @@
-import type { AppNotification, Friend, FriendsOverview, PublicUser } from '@l400/shared';
+import { type AppNotification, defaultAccountSettings, type Friend, type FriendsOverview, type PublicUser } from '@l400/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // HTTP is mocked: these tests cover how live events change what the app shows.
@@ -7,6 +7,7 @@ vi.mock('./api', () => ({ call: (...args: unknown[]) => call(...args) }));
 
 const { relationOf, social, socialEvents, useSocial } = await import('./social');
 const { useApp } = await import('./store');
+const { useAccountSettings } = await import('./accountSettings');
 
 const user = (id: string, name = id): PublicUser => ({ id, username: name, displayName: name, avatar: null, xp: 0, level: 1, isGuest: false });
 const friend = (id: string, status: Friend['status'], name = id): Friend => ({ user: user(id, name), status, since: '2026-12-01T00:00:00Z' });
@@ -23,6 +24,7 @@ beforeEach(() => {
   call.mockClear();
   useApp.setState({ session: { token: 't', user: { id: 'me', displayName: 'me', isGuest: false, username: 'me' } } });
   useSocial.setState({ friends: null, notes: [], unread: 0, popups: [] });
+  useAccountSettings.setState({ settings: null });
 });
 afterEach(() => vi.useRealTimers());
 
@@ -48,6 +50,17 @@ describe('friends & notifications store (D34–D37)', () => {
     s = useSocial.getState();
     expect(s.popups).toEqual([]);
     expect(s.notes).toHaveLength(2);
+  });
+
+  it('pop-ups switched off: a new notification only joins the list and the count (D41)', () => {
+    const s = defaultAccountSettings();
+    useAccountSettings.setState({ settings: { ...s, notify: { ...s.notify, popups: false } } });
+    socialEvents.added(note('n1'));
+    const st = useSocial.getState();
+    expect(st.notes.map((n) => n.id)).toEqual(['n1']);
+    expect(st.unread).toBe(1);
+    expect(st.popups).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('at most 3 pop-ups at a time', () => {

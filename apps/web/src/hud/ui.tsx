@@ -1,12 +1,8 @@
 import { type AvatarPreset, avatarSvg, botPreset, parseAvatar } from '@l400/shared';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
-import { api, photoUrl } from '../net/api';
-import { accountsEnabled, signOut } from '../net/auth';
-import { RequestError } from '../net/client';
-import { setLang } from '../i18n';
-import { isGuest, type Quality, toast, updateSettings, useApp } from '../net/store';
+import { photoUrl } from '../net/api';
+import { useApp } from '../net/store';
 import { UNO_COLORS } from '../table/cardArt';
 
 export function Modal({ title, children, onClose, testId }: { title: string; children: ReactNode; onClose?: () => void; testId?: string }) {
@@ -52,56 +48,30 @@ export function ConnectionBanner() {
   );
 }
 
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+/** An on/off switch with an optional one-line explanation under its label. */
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  hint,
+  testId,
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  hint?: string;
+  testId?: string;
+  disabled?: boolean;
+}) {
   return (
-    <label className="flex items-center justify-between gap-3 py-2">
-      <span>{label}</span>
-      <input type="checkbox" className="h-5 w-5 accent-[#ffd400]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+    <label className={`flex items-center justify-between gap-3 py-2 ${disabled ? 'opacity-60' : ''}`} data-testid={testId} data-checked={checked}>
+      <span className="min-w-0">
+        <span className="block">{label}</span>
+        {hint && <span className="block text-xs leading-snug opacity-65">{hint}</span>}
+      </span>
+      <input type="checkbox" className="h-5 w-5 shrink-0 accent-[#ffd400]" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
     </label>
-  );
-}
-
-export function SettingsModal({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
-  const s = useApp((st) => st.settings);
-  return (
-    <Modal title={t('settings.title')} onClose={onClose} testId="settings">
-      <AccountSection onClose={onClose} />
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span>{t('settings.language')}</span>
-          <div className="flex gap-2">
-            {(['ar', 'en'] as const).map((l) => (
-              <button
-                key={l}
-                className={`btn !px-3 !py-1 ${s.lang === l ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => {
-                  updateSettings({ lang: l });
-                  void setLang(l);
-                }}
-              >
-                {l === 'ar' ? 'العربية' : 'English'}
-              </button>
-            ))}
-          </div>
-        </div>
-        <Toggle label={t('settings.sound')} checked={s.soundOn} onChange={(v) => updateSettings({ soundOn: v })} />
-        <input type="range" min={0} max={1} step={0.05} value={s.soundVolume} onChange={(e) => updateSettings({ soundVolume: Number(e.target.value) })} className="w-full accent-[#ffd400]" aria-label={t('settings.volume')} />
-        <Toggle label={t('settings.music')} checked={s.musicOn} onChange={(v) => updateSettings({ musicOn: v })} />
-        <input type="range" min={0} max={1} step={0.05} value={s.musicVolume} onChange={(e) => updateSettings({ musicVolume: Number(e.target.value) })} className="w-full accent-[#ffd400]" aria-label={t('settings.volume')} />
-        <div className="flex items-center justify-between gap-3 py-2">
-          <span>{t('settings.quality')}</span>
-          <select className="input !w-auto !py-1" value={s.quality} onChange={(e) => updateSettings({ quality: e.target.value as Quality })}>
-            {(['auto', 'low', 'medium', 'high'] as const).map((q) => (
-              <option key={q} value={q} className="bg-night-900">
-                {t(`settings.${q}`)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <Toggle label={t('settings.reducedMotion')} checked={s.reducedMotion} onChange={(v) => updateSettings({ reducedMotion: v })} />
-      </div>
-    </Modal>
   );
 }
 
@@ -177,89 +147,6 @@ export function Avatar({ name, team, size = 44, avatar, userId }: { name: string
     >
       {initials}
     </div>
-  );
-}
-
-/** Settings → account (Phase 5a): who I am, my profile, sign out, delete account — or create one as a guest. */
-function AccountSection({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
-  const nav = useNavigate();
-  const session = useApp((s) => s.session);
-  const inRoom = useApp((s) => s.room !== null);
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
-  if (!session) return null;
-  const guest = isGuest(session);
-  const name = session.user.username ?? session.user.displayName;
-  const go = (path: string) => {
-    onClose();
-    nav(path);
-  };
-
-  async function remove() {
-    setBusy(true);
-    try {
-      await api.deleteAccount();
-      onClose();
-      await signOut();
-      toast(t('auth.deleted'));
-      nav('/', { replace: true });
-    } catch (err) {
-      toast(errorText(t, err instanceof RequestError ? err.error.code : undefined), 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section className="mb-4 space-y-3 rounded-2xl bg-black/25 p-3" data-testid="account-section">
-      <div className="flex items-center gap-3">
-        <Avatar name={name} size={40} avatar={session.user.avatar} userId={session.user.id} />
-        <div className="min-w-0 flex-1 truncate text-sm font-bold">{guest ? t('auth.guestNow') : t('auth.signedInAs', { name: isolate(name) })}</div>
-      </div>
-      {!inRoom && (
-        <div className="flex flex-wrap gap-2">
-          <button className="btn btn-ghost !px-3 !py-1 text-sm" onClick={() => go(session.user.username ? `/u/${encodeURIComponent(session.user.username)}` : '/me')} data-testid="my-profile">
-            {t('profile.myProfile')}
-          </button>
-          {guest && accountsEnabled && (
-            <button className="btn btn-primary !px-3 !py-1 text-sm" onClick={() => go('/account')} data-testid="go-account">
-              {t('auth.signUp')}
-            </button>
-          )}
-          {!guest && (
-            <button
-              className="btn btn-ghost !px-3 !py-1 text-sm"
-              onClick={() => {
-                onClose();
-                void signOut().then(() => nav('/', { replace: true }));
-              }}
-              data-testid="sign-out"
-            >
-              {t('auth.signOut')}
-            </button>
-          )}
-          {!guest && (
-            <button className="btn btn-ghost !px-3 !py-1 text-sm text-red-300" onClick={() => setConfirm(true)} data-testid="delete-account">
-              {t('auth.deleteAccount')}
-            </button>
-          )}
-        </div>
-      )}
-      {confirm && (
-        <div className="rounded-xl bg-uno-red/20 p-3 text-sm">
-          <p className="mb-2">{t('auth.deleteConfirm')}</p>
-          <div className="flex gap-2">
-            <button className="btn btn-red flex-1 !py-1" disabled={busy} onClick={() => void remove()} data-testid="confirm-delete">
-              {t('game.confirm')}
-            </button>
-            <button className="btn btn-ghost flex-1 !py-1" onClick={() => setConfirm(false)}>
-              {t('common.cancel')}
-            </button>
-          </div>
-        </div>
-      )}
-    </section>
   );
 }
 
