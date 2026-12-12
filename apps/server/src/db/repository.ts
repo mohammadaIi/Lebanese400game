@@ -4,6 +4,7 @@
  */
 import type { GameEvent, MatchResult, RoundResult, Seat } from '@l400/engine';
 import {
+  type AccountSettings,
   type AchievementFacts,
   emptyFacts,
   matchXp,
@@ -13,6 +14,7 @@ import {
   type PlayerRef,
   type PlayerStats,
   type RankedTotals,
+  readSettings,
   streaks,
 } from '@l400/shared';
 
@@ -159,7 +161,10 @@ export interface StoredNotification {
 }
 
 export interface SocialRepository {
-  /** Accounts whose username starts with `prefix` (a search form, D34) — not deleted, not `exceptId`; exact match first, then shorter names. */
+  /**
+   * Accounts whose username starts with `prefix` (a search form, D34) — not deleted, not `exceptId`,
+   * not taking no friend requests (D42); exact match first, then shorter names.
+   */
   searchAccounts(prefix: string, exceptId: string, limit: number): Promise<AccountRecord[]>;
   getUsers(ids: readonly string[]): Promise<AccountRecord[]>;
   friendIds(userId: string): Promise<string[]>;
@@ -197,9 +202,9 @@ export interface StoredAchievement {
 
 export interface RankingRepository {
   /**
-   * D38 — ranked wins and games of every listed account (a username, not a guest, not deleted)
-   * in matches completed since `since` (null = all time) with at least one other human (D32).
-   * Only players with at least one ranked win; in no particular order.
+   * D38 — ranked wins and games of every listed account (a username, not a guest, not deleted,
+   * not hidden from the rankings — D42) in matches completed since `since` (null = all time)
+   * with at least one other human (D32). Only players with at least one ranked win; in no particular order.
    */
   rankedTotals(since: Date | null): Promise<RankedTotals[]>;
   /** D39 — totals over the matches this player finished at the table (a match they left gives nothing). */
@@ -209,8 +214,19 @@ export interface RankingRepository {
   unlockAchievements(userId: string, ids: readonly string[], matchId: string | null, at: Date): Promise<string[]>;
 }
 
+// ---------------------------------------------------------------------------
+// Settings (Phase 5d, D41–D43)
+// ---------------------------------------------------------------------------
+
+export interface SettingsRepository {
+  /** D43 — the player's notification and privacy settings; every switch on when nothing is stored. */
+  getSettings(userId: string): Promise<AccountSettings>;
+  /** Saves the whole set (the player's row must exist). */
+  saveSettings(userId: string, settings: AccountSettings, at: Date): Promise<void>;
+}
+
 /** Everything the game server stores. */
-export type Store = MatchRepository & AccountRepository & SocialRepository & RankingRepository;
+export type Store = MatchRepository & AccountRepository & SocialRepository & RankingRepository & SettingsRepository;
 
 /** Search results order (D34): the exact name first, then shorter names, then alphabetical. */
 export function bySearchRank(prefix: string) {
@@ -362,6 +378,7 @@ export class MemoryMatchRepository implements Store {
     for (const [k, r] of this.requests) if (r.fromId === id || r.toId === id) this.requests.delete(k);
     this.notes = this.notes.filter((n) => n.userId !== id && n.subjectId !== id);
     this.unlocked.delete(id); // D39: badges go with the account
+    this.settings.delete(id); // D43: and so do the settings
   }
 
   private completedFor(userId: string) {
@@ -485,7 +502,9 @@ export class MemoryMatchRepository implements Store {
     const found: { key: string; u: AccountRecord }[] = [];
     for (const [id, key] of this.usernameKeys) {
       const u = this.users.get(id);
-      if (u && !u.deleted && !u.isGuest && id !== exceptId && key.startsWith(prefix)) found.push({ key, u: { ...u } });
+      if (!u || u.deleted || u.isGuest || id === exceptId || !key.startsWith(prefix)) continue;
+      if (!this.storedSettings(id).privacy.friendRequests) continue; // D42: not taking requests → not in search
+      found.push({ key, u: { ...u } });
     }
     return found
       .sort(bySearchRank(prefix))
@@ -605,6 +624,7 @@ export class MemoryMatchRepository implements Store {
       for (const p of humans) {
         const u = this.users.get(p.userId as string);
         if (!u || u.isGuest || u.deleted || !u.username) continue;
+        if (!this.storedSettings(u.id).privacy.rankings) continue; // D42: hidden from the rankings
         const t = totals.get(u.id) ?? { userId: u.id, username: u.username, wins: 0, games: 0 };
         t.games += 1;
         if (outcomeOf(f.result, p.team, m.leftAt[p.seat] !== undefined) === 'win') t.wins += 1;
@@ -629,6 +649,26 @@ export class MemoryMatchRepository implements Store {
     const fresh = [...new Set(ids)].filter((id) => !mine.has(id));
     for (const id of fresh) mine.set(id, { id, at, matchId });
     return fresh;
+  }
+
+  // -------------------------------------------------------------------------
+  // Settings (Phase 5d)
+  // -------------------------------------------------------------------------
+
+  /** As stored (JSON), read the way Postgres rows are read. */
+  readonly settings = new Map<string, { data: unknown; updatedAt: Date }>();
+
+  private storedSettings(userId: string): AccountSettings {
+    return readSettings(this.settings.get(userId)?.data);
+  }
+
+  async getSettings(userId: string): Promise<AccountSettings> {
+    return this.storedSettings(userId);
+  }
+
+  async saveSettings(userId: string, settings: AccountSettings, at: Date): Promise<void> {
+    if (!this.users.has(userId)) throw new Error(`Unknown user ${userId}`); // like the foreign key
+    this.settings.set(userId, { data: structuredClone(settings), updatedAt: at });
   }
 
   private require(matchId: string) {

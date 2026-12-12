@@ -215,8 +215,10 @@ export interface PublicProfile {
   recent: MatchSummary[];
   /** Badges and progress (D39). */
   achievements: AchievementsView;
-  /** Rank on each board (D38); null for guests, who are not listed. */
+  /** Rank on each board (D38); null for guests, who are not listed, and for players hidden from the rankings (D42). */
   ranks: PlayerRanks | null;
+  /** D42 — false when the player takes no friend requests (and always for guests). */
+  acceptsRequests: boolean;
 }
 
 export interface SessionResponse {

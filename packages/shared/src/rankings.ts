@@ -46,6 +46,8 @@ export interface Leaderboard {
   me: LeaderboardRow | null;
   /** How many players are ranked on this board. */
   total: number;
+  /** D42 — I switched "Show me in the rankings" off: I'm left out of every board. */
+  hidden: boolean;
 }
 
 /** A player's rank on each board; null = not ranked there. */

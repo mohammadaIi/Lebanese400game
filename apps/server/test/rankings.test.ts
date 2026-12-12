@@ -3,7 +3,7 @@
  */
 import { SignJWT } from 'jose';
 import type { MatchResult, RoundResult, Seat } from '@l400/engine';
-import { type AppNotification, type Leaderboard, type NotificationBody, type PublicProfile, type RankedTotals, usernameKey } from '@l400/shared';
+import { type AppNotification, defaultAccountSettings, type Leaderboard, type NotificationBody, type PublicProfile, type RankedTotals, usernameKey } from '@l400/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AchievementService } from '../src/achievements/AchievementService';
 import { bestBidMade, seatFeats } from '../src/achievements/feats';
@@ -309,6 +309,9 @@ describe('leaderboards (D38)', () => {
       },
       async friendIds(id: string) {
         return extra.friends?.[id] ?? [];
+      },
+      async getSettings() {
+        return defaultAccountSettings();
       },
     } as unknown as Store;
     return { repo, calls };

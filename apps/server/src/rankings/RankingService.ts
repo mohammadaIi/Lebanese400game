@@ -4,7 +4,9 @@
  * One sorted list per period (this week, this month, all time) is built from
  * the database and kept for a minute; it is dropped as soon as a ranked match
  * is saved, so a finished match shows up at once. The friends board is the
- * same list narrowed to my friends and me, ranked again.
+ * same list narrowed to my friends and me, ranked again. Players who switched
+ * "Show me in the rankings" off are left out of every board (D42), so the
+ * others move up; switching it changes the boards at once.
  *
  * Rows carry public fields only (picture, username, level) — nothing private.
  * Single process, in memory — several servers would share it through Redis (Phase 8).
@@ -53,9 +55,9 @@ export class RankingService {
     this.ttlMs = deps.ttlMs ?? 60_000;
   }
 
-  /** The board for a period and scope, with my own row. */
+  /** The board for a period and scope, with my own row (none while I'm hidden from the rankings, D42). */
   async leaderboard(period: RankPeriod, scope: RankScope, viewerId: string): Promise<Leaderboard> {
-    const board = await this.board(period);
+    const [board, settings] = await Promise.all([this.board(period), this.deps.repo.getSettings(viewerId)]);
     let list: Ranked[] = board.rows;
     if (scope === 'friends') {
       const mine = new Set([viewerId, ...(await this.deps.repo.friendIds(viewerId))]);
@@ -75,6 +77,7 @@ export class RankingService {
       rows: top.flatMap((r) => row(r) ?? []),
       me: me ? row(me) : null,
       total: list.length,
+      hidden: !settings.privacy.rankings,
     };
   }
 
@@ -83,6 +86,11 @@ export class RankingService {
     const out = {} as PlayerRanks;
     for (const p of RANK_PERIODS) out[p] = (await this.board(p)).byUser.get(userId)?.rank ?? null;
     return out;
+  }
+
+  /** D42 — a player switched "Show me in the rankings": rebuild the boards on the next look. */
+  settingsChanged(): void {
+    this.boards.clear();
   }
 
   /** A ranked match (another human at the table, D32) was saved: rebuild the boards on the next look. */

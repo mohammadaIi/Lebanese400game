@@ -8,6 +8,7 @@
  * - Online status is only for friends and never includes a room code (D35).
  * - Answering a request needs that request to exist: nobody can add themselves
  *   to someone's friends.
+ * - D42: a player can take no new friend requests (they are not found in search either).
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -117,6 +118,7 @@ export function registerSocialRoutes(app: FastifyInstance, deps: SocialDeps): vo
       return { status: 'friends' };
     }
     if (await repo.hasRequest(me.id, them.id)) return { status: 'sent' };
+    if (!(await repo.getSettings(them.id)).privacy.friendRequests) throw new HttpError(403, 'REQUESTS_OFF', 'This player is not taking friend requests');
     if ((await repo.friendIds(me.id)).length >= SOCIAL_LIMITS.friends) throw new HttpError(409, 'FRIENDS_FULL', 'Your friend list is full');
     if ((await repo.outgoingRequests(me.id)).length >= SOCIAL_LIMITS.outgoingRequests) {
       throw new HttpError(429, 'TOO_MANY_REQUESTS', 'Too many requests are waiting for an answer');

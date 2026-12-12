@@ -7,19 +7,25 @@
  * - Public profiles show only public fields (no email, no login ids).
  * - Photos are type-checked by their bytes, size-limited, and served with
  *   `nosniff` and a sandboxing CSP.
+ * - Settings (D41–D43) are the caller's own; guests may change only the
+ *   notifications that apply to them.
  */
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
+  type AccountSettings,
   achievementsView,
+  applySettingsPatch,
   checkUsername,
   DisplayNameSchema,
   type Me,
   PHOTO_MAX_BYTES,
   PHOTO_TYPES,
+  guestMayChange,
   type PublicProfile,
   type SessionResponse,
   SessionRequestSchema,
+  SettingsPatchSchema,
   UpdateMeSchema,
   UserIdSchema,
   usernameKey,
@@ -38,10 +44,27 @@ export interface AccountDeps {
   verifier: SupabaseVerifier;
   admin: SupabaseAdmin | null;
   repo: Store;
-  /** Phase 5b: welcome notification, friends told about new names, pictures and deleted accounts. */
-  social?: Pick<SocialHub, 'accountCreated' | 'profileChanged' | 'relatedTo' | 'accountDeleted'>;
-  /** Phase 5c: a player's rank on each board (D38). */
-  rankings: Pick<RankingService, 'ranksOf'>;
+  /** Phase 5b: welcome notification, friends told about new names, pictures and deleted accounts; 5d: new settings. */
+  social?: Pick<SocialHub, 'accountCreated' | 'profileChanged' | 'relatedTo' | 'accountDeleted' | 'settingsChanged'>;
+  /** Phase 5c: a player's rank on each board (D38); 5d: boards rebuilt when someone hides from them (D42). */
+  rankings: Pick<RankingService, 'ranksOf' | 'settingsChanged'>;
+}
+
+/**
+ * One settings change at a time per player, so two quick changes never undo each other.
+ * Single process, like the rooms — several servers would share this through Redis (Phase 8).
+ */
+function serialPerKey() {
+  const tails = new Map<string, Promise<unknown>>();
+  return <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+    const run = (tails.get(key) ?? Promise.resolve()).then(fn);
+    const tail = run.catch(() => {});
+    tails.set(key, tail);
+    void tail.then(() => {
+      if (tails.get(key) === tail) tails.delete(key);
+    });
+    return run;
+  };
 }
 
 function me(u: AccountRecord, email: string | null = null): Me {
@@ -102,16 +125,29 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps): 
     return { token: await issue(u), user: me(u, identity.email), needsUsername: !u.username };
   });
 
-  /** A profile: public fields, numbers (D40), latest matches, badges (D39) and ranks (D38; guests are not ranked). */
+  /**
+   * A profile: public fields, numbers (D40), latest matches, badges (D39) and ranks (D38) — none for
+   * guests, who are not ranked, or for players hidden from the rankings (D42) — and whether they take
+   * friend requests (D42).
+   */
   async function profileOf(u: AccountRecord, recent: number): Promise<PublicProfile> {
+    const listed = !u.isGuest && !!u.username;
+    const settings = listed ? await repo.getSettings(u.id) : null;
     const [stats, history, stored, facts, ranks] = await Promise.all([
       repo.stats(u.id),
       repo.history(u.id, { limit: recent }),
       repo.achievements(u.id),
       repo.achievementFacts(u.id),
-      u.isGuest || !u.username ? null : rankings.ranksOf(u.id),
+      settings?.privacy.rankings ? rankings.ranksOf(u.id) : null,
     ]);
-    return { user: publicUser(u), stats, recent: history, achievements: achievementsView(stored, facts), ranks };
+    return {
+      user: publicUser(u),
+      stats,
+      recent: history,
+      achievements: achievementsView(stored, facts),
+      ranks,
+      acceptsRequests: settings?.privacy.friendRequests ?? false,
+    };
   }
 
   // ---- my own profile
@@ -141,6 +177,27 @@ export function registerAccountRoutes(app: FastifyInstance, deps: AccountDeps): 
     const fresh = (await repo.getUser(u.id)) as AccountRecord;
     if (!fresh.isGuest) void social?.profileChanged(u.id); // friends' lists show the new name or picture
     return { token: await issue(fresh), user: me(fresh) };
+  });
+
+  // ---- notification and privacy settings (D41–D43): saved with the player, enforced by the server
+  const serial = serialPerKey();
+
+  app.get('/me/settings', async (req): Promise<AccountSettings> => repo.getSettings((await record(await caller(req))).id));
+
+  app.patch('/me/settings', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req): Promise<AccountSettings> => {
+    const u = await record(await caller(req));
+    const patch = SettingsPatchSchema.safeParse(req.body ?? {});
+    if (!patch.success) throw new HttpError(400, 'BAD_REQUEST', 'Invalid settings');
+    // no friends or ranks without an account and a username: only the notifications that apply
+    if ((u.isGuest || !u.username) && !guestMayChange(patch.data)) throw new HttpError(403, 'GUEST_NOT_ALLOWED', 'Create an account to change these settings');
+    return serial(u.id, async () => {
+      const before = await repo.getSettings(u.id);
+      const after = applySettingsPatch(before, patch.data);
+      await repo.saveSettings(u.id, after, new Date());
+      social?.settingsChanged(u.id, after);
+      if (before.privacy.rankings !== after.privacy.rankings) rankings.settingsChanged();
+      return after;
+    });
   });
 
   // ---- photo (accounts only, D33)

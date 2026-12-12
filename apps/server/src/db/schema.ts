@@ -206,3 +206,20 @@ export const userAchievements = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.achievementId] })],
 );
+
+// ---------------------------------------------------------------------------
+// Settings (Phase 5d, D41–D43)
+// ---------------------------------------------------------------------------
+
+/**
+ * D43 — a player's notification and privacy settings: `{ notify: {…}, privacy: {…} }` of booleans.
+ * JSON, read with the shared `readSettings`: a missing switch is on, so adding one needs no migration.
+ * No row = every switch on.
+ */
+export const userSettings = pgTable('user_settings', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  data: jsonb('data').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+});

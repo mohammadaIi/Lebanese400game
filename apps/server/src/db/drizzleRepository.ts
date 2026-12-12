@@ -1,6 +1,16 @@
 import type { MatchResult, RoundResult, Seat } from '@l400/engine';
-import type { AchievementFacts, MatchSummary, NotificationKind, PlayerRef, PlayerStats, RankedTotals } from '@l400/shared';
-import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lt, ne, or, sql } from 'drizzle-orm';
+import {
+  type AccountSettings,
+  type AchievementFacts,
+  type MatchSummary,
+  type NotificationKind,
+  type PlayerRef,
+  type PlayerStats,
+  type PrivacySwitch,
+  type RankedTotals,
+  readSettings,
+} from '@l400/shared';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lt, ne, or, type SQLWrapper, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import {
   type AccountRecord,
@@ -24,6 +34,12 @@ import {
   xpAwards,
 } from './repository';
 import * as schema from './schema';
+
+/** D42 — the player switched this privacy setting off (no settings row, or no such switch stored, means on). */
+function switchedOff(userId: SQLWrapper, key: PrivacySwitch) {
+  // `key` is one of the shared switch names, never user input
+  return sql`exists (select 1 from ${schema.userSettings} s where s.user_id = ${userId} and s.data #>> ${sql.raw(`'{privacy,${key}}'`)} = 'false')`;
+}
 
 function account(u: typeof schema.users.$inferSelect): AccountRecord {
   return {
@@ -259,6 +275,7 @@ export class DrizzleMatchRepository implements Store {
       await tx.delete(schema.friendRequests).where(or(eq(schema.friendRequests.fromId, id), eq(schema.friendRequests.toId, id)));
       await tx.delete(schema.notifications).where(or(eq(schema.notifications.userId, id), eq(schema.notifications.subjectId, id)));
       await tx.delete(schema.userAchievements).where(eq(schema.userAchievements.userId, id)); // D39: badges go with the account
+      await tx.delete(schema.userSettings).where(eq(schema.userSettings.userId, id)); // D43: and so do the settings
     });
   }
 
@@ -359,7 +376,15 @@ export class DrizzleMatchRepository implements Store {
     const rows = await this.db
       .select()
       .from(schema.users)
-      .where(and(like(schema.users.usernameKey, pattern), isNull(schema.users.deletedAt), eq(schema.users.isGuest, false), ne(schema.users.id, exceptId)))
+      .where(
+        and(
+          like(schema.users.usernameKey, pattern),
+          isNull(schema.users.deletedAt),
+          eq(schema.users.isGuest, false),
+          ne(schema.users.id, exceptId),
+          sql`not ${switchedOff(schema.users.id, 'friendRequests')}`, // D42: not taking requests → not in search
+        ),
+      )
       .orderBy(sql`(${schema.users.usernameKey} = ${prefix}) desc`, sql`length(${schema.users.usernameKey})`, schema.users.usernameKey)
       .limit(limit);
     // the database's collation may order names differently: settle the order here
@@ -526,10 +551,11 @@ export class DrizzleMatchRepository implements Store {
           since ? gte(m.endedAt, since) : undefined,
           // D32: at least one other human at the table
           sql`exists (select 1 from ${mp} o where o.match_id = ${mp.matchId} and o.seat <> ${mp.seat} and not o.is_bot and o.user_id is not null)`,
-          // D38: listed accounts only
+          // D38: listed accounts only, D42: not hidden from the rankings
           eq(u.isGuest, false),
           isNull(u.deletedAt),
           isNotNull(u.username),
+          sql`not ${switchedOff(u.id, 'rankings')}`,
         ),
       )
       .groupBy(u.id, u.username)
@@ -557,6 +583,25 @@ export class DrizzleMatchRepository implements Store {
       .onConflictDoNothing({ target: [t.userId, t.achievementId] })
       .returning({ id: t.achievementId });
     return unique.filter((id) => rows.some((r) => r.id === id));
+  }
+
+  // -------------------------------------------------------------------------
+  // Settings (Phase 5d, D41–D43)
+  // -------------------------------------------------------------------------
+
+  async getSettings(userId: string): Promise<AccountSettings> {
+    const t = schema.userSettings;
+    const [row] = await this.db.select({ data: t.data }).from(t).where(eq(t.userId, userId)).limit(1);
+    return readSettings(row?.data);
+  }
+
+  async saveSettings(userId: string, settings: AccountSettings, at: Date): Promise<void> {
+    const t = schema.userSettings;
+    const data = { notify: { ...settings.notify }, privacy: { ...settings.privacy } };
+    await this.db
+      .insert(t)
+      .values({ userId, data, updatedAt: at })
+      .onConflictDoUpdate({ target: t.userId, set: { data, updatedAt: at } });
   }
 }
 

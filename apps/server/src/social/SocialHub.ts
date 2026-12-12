@@ -7,6 +7,8 @@
  * - Notifications are stored (the latest 100) and pushed live to every device
  *   of the player; the list is rebuilt from storage with each player's
  *   current public info (D37).
+ * - Settings (D41–D43): kinds a player switched off are never created; a player
+ *   who appears offline is offline to their friends; invitations can be refused.
  *
  * Single process, in memory — like the rooms. Several servers would share this
  * through Redis (Phase 8).
@@ -14,6 +16,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Socket } from 'socket.io';
 import {
+  type AccountSettings,
   type AchievementId,
   type AppNotification,
   isAchievementId,
@@ -21,6 +24,7 @@ import {
   type NotificationBody,
   type NotificationKind,
   type NotificationList,
+  notificationAllowed,
   type PresenceStatus,
   type PublicUser,
   type S2CEvents,
@@ -64,6 +68,10 @@ export class SocialHub {
   private readonly invitedAt = new Map<string, number>();
   /** D34 — when each player sent their recent friend requests. */
   private readonly requestTimes = new Map<string, number[]>();
+  /** D42 — online accounts that appear offline to their friends. */
+  private readonly hidden = new Set<string>();
+  /** Bumped by each settings change of an online player, so a slower load never undoes a newer change. */
+  private readonly settingsGen = new Map<string, number>();
 
   constructor(deps: SocialHubDeps) {
     this.repo = deps.repo;
@@ -95,15 +103,20 @@ export class SocialHub {
     this.publish(userId); // → offline
     this.friendsOf.delete(userId);
     this.sent.delete(userId);
+    this.hidden.delete(userId);
+    this.settingsGen.delete(userId);
   }
 
   isOnline(userId: string): boolean {
     return this.sockets.has(userId);
   }
 
-  /** What friends see — never where (D35). */
+  /**
+   * What friends see — never where (D35). Offline for a player who appears offline (D42),
+   * and until their settings and friends are loaded, so a hidden player never flashes online.
+   */
   statusOf(userId: string): PresenceStatus {
-    if (!this.sockets.has(userId)) return 'offline';
+    if (!this.sockets.has(userId) || !this.friendsOf.has(userId) || this.hidden.has(userId)) return 'offline';
     const seated = this.manager?.activeRoomOf(userId);
     if (seated) return seated.status === 'playing' ? 'playing' : 'lobby';
     if (this.manager?.watchingRoomOf(userId)) return 'watching';
@@ -120,14 +133,31 @@ export class SocialHub {
   }
 
   private async loadFriends(userId: string): Promise<void> {
+    const gen = this.settingsGen.get(userId) ?? 0;
     try {
-      const ids = await this.repo.friendIds(userId);
+      const [ids, settings] = await Promise.all([this.repo.friendIds(userId), this.repo.getSettings(userId)]);
       if (!this.sockets.has(userId)) return; // gone again meanwhile
+      if ((this.settingsGen.get(userId) ?? 0) === gen) this.hide(userId, !settings.privacy.onlineStatus);
       this.friendsOf.set(userId, new Set(ids));
       this.publish(userId, true);
     } catch (err) {
       this.log?.error({ err, userId }, 'could not load friends');
     }
+  }
+
+  private hide(userId: string, hidden: boolean): void {
+    if (hidden) this.hidden.add(userId);
+    else this.hidden.delete(userId);
+  }
+
+  /** D42/D43 — new settings: friends see the new status at once, and the player's other devices update. */
+  settingsChanged(userId: string, settings: AccountSettings): void {
+    if (this.sockets.has(userId)) {
+      this.settingsGen.set(userId, (this.settingsGen.get(userId) ?? 0) + 1);
+      this.hide(userId, !settings.privacy.onlineStatus);
+      this.publish(userId);
+    }
+    this.emitTo(userId, 'me:settings', settings);
   }
 
   /** Tell this player's online friends their status, if it changed. */
@@ -214,6 +244,7 @@ export class SocialHub {
     if (toId === from.id) throw new RoomError('BAD_REQUEST', 'You cannot invite yourself');
     if (!(await this.repo.areFriends(from.id, toId))) throw new RoomError('NOT_FRIENDS', 'You can only invite friends');
     if (room.activeSeatOf(toId) !== null || room.isSpectator(toId)) throw new RoomError('ALREADY_IN_ROOM', 'Already in this room');
+    if (!(await this.repo.getSettings(toId)).privacy.invitations) throw new RoomError('INVITES_OFF', 'They are not taking invitations'); // D42
     const key = `${from.id}:${toId}:${room.code}`;
     const now = this.now();
     const last = this.invitedAt.get(key);
@@ -230,12 +261,13 @@ export class SocialHub {
   // Notifications (D37)
   // -------------------------------------------------------------------------
 
-  /** Store a notification and push it to the player's devices. */
+  /** Store a notification and push it to the player's devices — unless the player switched that kind off (D41). */
   async notify(userId: string, body: NotificationBody): Promise<AppNotification | null> {
     const { subjectId, data } = split(body);
     const createdAt = new Date(this.now());
     const id = this.newId();
     try {
+      if (!notificationAllowed(await this.repo.getSettings(userId), body.kind)) return null;
       await this.repo.addNotification({ id, userId, kind: body.kind, subjectId, data, createdAt }, SOCIAL_LIMITS.notificationsKept);
     } catch (err) {
       this.log?.error({ err, userId, kind: body.kind }, 'could not store a notification');

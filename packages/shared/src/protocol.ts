@@ -13,6 +13,7 @@
  */
 import { z } from 'zod';
 import type { ExpectedActor, MatchView, Seat, ViewEvent } from '@l400/engine';
+import type { AccountSettings } from './settings';
 import type { AppNotification, PresenceStatus } from './social';
 import { STICKER_IDS, type StickerId } from './stickers';
 
@@ -149,6 +150,9 @@ export const ERROR_CODES = [
   'FRIENDS_FULL',
   'TOO_MANY_REQUESTS',
   'ALREADY_IN_ROOM',
+  // privacy settings (Phase 5d, D42)
+  'INVITES_OFF',
+  'REQUESTS_OFF',
   // engine (see @l400/engine ErrorCode)
   'WRONG_PHASE',
   'NOT_YOUR_TURN',
@@ -266,6 +270,8 @@ export interface S2CEvents {
   'notify:removed': (info: { id: string }) => void;
   /** D37 — the list was opened on another device: everything is read. */
   'notify:read': () => void;
+  /** D43 — my notification or privacy settings were changed (maybe on another device). */
+  'me:settings': (settings: AccountSettings) => void;
 }
 
 // ---------------------------------------------------------------------------
