@@ -27,12 +27,13 @@ Copy `.env.example` → `.env`. In production `DATABASE_URL` and `JWT_SECRET` ar
 | `PATCH /me` `{ username?, avatar? }` | Choose/change the unique username (D31) or a preset picture |
 | `PUT /me/photo` (image/jpeg\|png\|webp, ≤ 200 KB) | Profile photo for accounts (bytes are checked) |
 | `DELETE /me` | Delete the account (profile, photo, Supabase login) |
+| `GET /me/settings` · `PATCH /me/settings` `{ notify?: {…}, privacy?: {…} }` | My notification & privacy switches (D41–D43), all on by default. Strict body: known switches, booleans only, at least one; guests may change only `matchResult`, `levelUp`, `achievement`, `popups` (else `403 GUEST_NOT_ALLOWED`); 30/min. Returns the full settings and sends `me:settings` to my other devices |
 | `GET /users/:username` · `/users/:username/matches` | Public profile — nothing private: level, stats with win streaks and bid success (D40), badges with progress (D39), rank this week / month / all time (D38) |
 | `GET /leaderboard?period=week\|month\|all&scope=all\|friends` | Ranked wins (D38): top 100 + my row; weeks start Monday 00:00 and months on the 1st, Beirut time. Any session; `friends` is for accounts (`403 GUEST_NOT_ALLOWED`); 60/min |
 | `GET /photos/:userId?v=` | Profile photos (`nosniff`, sandboxed) |
 | `GET /friends` | Friends (D34) with their status (D35), requests waiting for me and mine |
 | `GET /friends/search?q=` | Accounts by username, look-alikes match (D31): ≥ 2 letters, ≤ 10 results, public fields + relation |
-| `POST /friends/requests` `{ userId }` | Send a request → `{ status: 'sent' }`, or `'friends'` when they had already asked me |
+| `POST /friends/requests` `{ userId }` | Send a request → `{ status: 'sent' }`, or `'friends'` when they had already asked me; `403 REQUESTS_OFF` when they turned friend requests off (D42) |
 | `POST /friends/requests/:userId/accept` · `/reject` | Answer a request (reject tells nobody) |
 | `DELETE /friends/requests/:userId` | Cancel my request (its notification is taken back) |
 | `DELETE /friends/:userId` | Remove a friend (the other player is not told) |
@@ -55,7 +56,7 @@ Connect with `io(url, { auth: { token } })`. Every client message is sent with a
 | `spectate:request {code}`, `spectate:leave` / `spectate:decide {userId, approve}` | anyone / owner |
 | `game:action {seq, action}` — `deal`, `bid {amount}`, `play {cardId}`, `decideTie {decision}` | player on turn / owner |
 | `me:activeRoom` | find the room to return to after an app restart |
-| `room:invite {userId}` | a seated player with an account invites a friend (D36): lobby → to play, match → to watch; once per friend per room per minute |
+| `room:invite {userId}` | a seated player with an account invites a friend (D36): lobby → to play, match → to watch; once per friend per room per minute; `INVITES_OFF` when the friend turned invitations off (D42) |
 
 | Server → client | Contents |
 |---|---|
@@ -65,6 +66,7 @@ Connect with `io(url, { auth: { token } })`. Every client message is sent with a
 | `friend:status {userId, status}` | a friend is now offline / online / lobby / playing / watching (friends only; never a room code, D35) |
 | `friends:changed` | my friends or requests changed — fetch `GET /friends` again |
 | `notify:new` · `notify:removed {id}` · `notify:read` | a new notification (D37) · one taken back (answered/cancelled request) · all read on another device |
+| `me:settings` | my notification & privacy settings, changed on another device (D43) |
 
 Online status counts every connected socket of an account (any screen). Presence, like rooms, lives in memory.
 
@@ -84,6 +86,12 @@ sequence, so replays and double-clicks are rejected (`STALE_SEQ` triggers an aut
   listed. Boards are cached for 60 s and refreshed when a ranked match is saved.
 - **Badges** (D39): checked when a match is saved — every completed match counts (bots included); a player who left
   earns nothing; each badge is stored once (`user_achievements`) and announced in **one** notification per match.
+- **Settings** (D41–D43): stored per player in `user_settings` (jsonb, read tolerantly — a missing switch counts as on),
+  so a guest keeps them on creating an account. The server enforces them: a switched-off notification kind is never
+  created (welcome and invitations always are; invitations are refused instead, `INVITES_OFF`); a player who hides
+  their online status is offline to friends (and counts as offline until their settings are loaded); players with
+  friend requests off are left out of search and refused new requests (`REQUESTS_OFF`); players hidden from the
+  rankings are left out of every board in SQL and their profile shows no ranks — their matches still count.
 
 ## Security
 

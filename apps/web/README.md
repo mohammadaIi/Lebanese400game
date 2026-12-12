@@ -17,10 +17,10 @@ Set `VITE_SERVER_URL` at build time when the server is not on the same host at p
 
 | Folder | Role |
 |---|---|
-| `net/` | Socket.IO client (typed requests, auto-rejoin after reconnect), zustand store, saved settings |
+| `net/` | Socket.IO client (typed requests, auto-rejoin after reconnect), zustand store, device settings (saved on the device) and account settings (`accountSettings.ts`: saved on the server, shown at once and put back if refused, D43) |
 | `game/driver.ts` | Turns server snapshots into ordered animation steps (card flies → lands → trick sweeps). Fires each sound when its animation lands — the Ace of Hearts sound (D16) plays on landing for everyone. Unit-tested with virtual time |
 | `table/` | 3D scene: Beirut café terrace (D18), code-drawn card atlas (D19/D20), camera-anchored hand, instanced card backs |
-| `hud/` | Seat badges with countdown rings, bidding panel, scoreboards, tie decision, match end, spectator requests, video stickers (D26: 😊 tray, bubble beside the sender), the owner's 🔄 restart with its confirmation (D28), the 🔔 bell and pop-ups (D37), the badge grid (D39) |
+| `hud/` | Seat badges with countdown rings, bidding panel, scoreboards, tie decision, match end, spectator requests, video stickers (D26: 😊 tray, bubble beside the sender), the owner's 🔄 restart with its confirmation (D28), the 🔔 bell and pop-ups (D37), the badge grid (D39), the ⚙️ Settings window (`hud/settings.tsx`): General (language, sound, music, graphics, motion — this device) · Notifications (D41) · Privacy (D42) · Account (picture, username, sign-in email and method, change password, sign out, delete — D43) |
 | `screens/` | Sign-in (email/password, Google, Apple, guest) · choose username · dashboard · profile `/u/:username` (ranks, stats, badges, history) · friends `/friends` · rankings `/rankings` (D38) · invite links `/join/CODE` and `/watch/CODE` (sign in, then straight back) · Lobby · Game |
 | `audio/` | Web Audio engine: effects + sample-accurate music loop; unlocks on first tap |
 

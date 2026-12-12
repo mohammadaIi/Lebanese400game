@@ -15,7 +15,9 @@
  *     live status without a room code, lobby invitation → Join → seated, silent removal.
  *  8. Rankings & achievements (D38–D40): two accounts finish a ranked match through the UI — badge pop-ups,
  *     the winner #1 this week and the loser not ranked, friends board, badges, ranks and streaks on profiles.
- * Screenshots: desktop, phone (Arabic), spectator, lobby, friends, rankings and badges (Arabic phone + English desktop).
+ *  9. Settings (D41–D43): friend requests, pop-ups, online status, invitations and rankings switched off and
+ *     on, each checked from the other player's side; saved with the player and followed live on a second device.
+ * Screenshots: desktop, phone (Arabic), spectator, lobby, friends, rankings, badges and settings (Arabic phone + English desktop).
  * E2E_ONLY=<text> runs only the checks whose name contains it, e.g. E2E_ONLY=rankings.
  */
 import { type ChildProcess, execSync, spawn } from 'node:child_process';
@@ -147,6 +149,24 @@ async function signUp(p: Page, email: string, username: string): Promise<void> {
   await p.getByTestId('username-input').fill(username);
   await p.getByTestId('username-save').click();
   await p.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+}
+
+/** Waits until a friend's row on the page shows `status` (D35). */
+function waitStatus(p: Page, username: string, status: string): Promise<unknown> {
+  return p.waitForFunction(
+    ({ u, s }: { u: string; s: string }) => document.querySelector(`[data-testid="friend-${u}"] [data-testid=friend-status]`)?.getAttribute('data-status') === s,
+    { u: username, s: status },
+    { timeout: 15_000 },
+  );
+}
+
+/** The kinds of the notifications the server keeps for the page's player (D37), newest first. */
+function notesOf(p: Page): Promise<string[]> {
+  return p.evaluate(async (api: string) => {
+    const s = JSON.parse(localStorage.getItem('l400.session') ?? '{}') as { token?: string };
+    const r = await fetch(`${api}/notifications`, { headers: { authorization: `Bearer ${s.token}` } });
+    return ((await r.json()) as { items: { kind: string }[] }).items.map((n) => n.kind);
+  }, `http://127.0.0.1:${API}`);
 }
 
 /** Fails with `what` when the promise takes longer than `ms`. */
@@ -436,6 +456,7 @@ async function main(): Promise<void> {
       // 6. sign out and sign in again
       await a.goto(`${BASE}/?e2e=1&fast=1`); // (still seated in that lobby — fine)
       await a.getByTestId('open-settings').click();
+      await a.getByTestId('settings-tab-account').click();
       await a.getByTestId('sign-out').click();
       await a.getByTestId('account-panel').waitFor();
       await a.getByTestId('email-input').fill(email);
@@ -641,19 +662,6 @@ async function main(): Promise<void> {
       const digits = String(Date.now()).slice(-6);
       const nameA = `sami_${digits}`;
       const nameB = `أمل_${digits}`;
-      const waitStatus = (p: Page, username: string, status: string) =>
-        p.waitForFunction(
-          ({ u, s }: { u: string; s: string }) => document.querySelector(`[data-testid="friend-${u}"] [data-testid=friend-status]`)?.getAttribute('data-status') === s,
-          { u: username, s: status },
-          { timeout: 15_000 },
-        );
-      const notesOf = (p: Page): Promise<string[]> =>
-        p.evaluate(async (api: string) => {
-          const s = JSON.parse(localStorage.getItem('l400.session') ?? '{}') as { token?: string };
-          const r = await fetch(`${api}/notifications`, { headers: { authorization: `Bearer ${s.token}` } });
-          return ((await r.json()) as { items: { kind: string }[] }).items.map((n) => n.kind);
-        }, `http://127.0.0.1:${API}`);
-
       const { page: a, watch: aw } = await newPage(browser, { size: [1100, 760] });
       const { page: b, watch: bw } = await newPage(browser, { mobile: true, lang: 'ar' });
       const framesB: string[] = [];
@@ -895,6 +903,132 @@ async function main(): Promise<void> {
       return tie
         ? `the match ended in a tie: pop-ups «${popA}» / «${popB}»; nobody ranked; "Table regular" unlocked, "Winner" 0/1 for both`
         : `${winnerName} won → #1 this week, streak 1, badges ${won.join(', ')}; ${loserName} not ranked, streak 0, "Winner" 0/1; pop-ups «${popA}» / «${popB}»; friends board and public profile checked`;
+    });
+
+    await check('settings: notifications & privacy (D41–D43): requests, pop-ups, online status, invitations and rankings switched off and on; saved with the player and followed live on a second device', async () => {
+      const digits = String(Date.now()).slice(-6);
+      const nameA = `هادئ_${digits}`;
+      const nameB = `rami_${digits}`;
+      // A changes the switches on an Arabic phone; B (English desktop) meets the effects
+      const { page: a, watch: aw } = await newPage(browser, { mobile: true, lang: 'ar' });
+      const { page: b, watch: bw } = await newPage(browser, { size: [1100, 760] });
+      await signUp(a, `quiet_${digits}@example.com`, nameA);
+      await signUp(b, `rami_${digits}@example.com`, nameB);
+      await a.getByTestId('bell-count').filter({ hasText: '1' }).waitFor({ timeout: 10_000 }); // the welcome (D37)
+
+      const openTab = async (p: Page, tab: 'notify' | 'privacy') => {
+        await p.getByTestId('open-settings').click();
+        await p.getByTestId(`settings-tab-${tab}`).click();
+        await p.locator(`[data-testid=settings-${tab}][data-loaded=true]`).waitFor({ timeout: 10_000 });
+      };
+      const isOn = async (p: Page, tab: string, key: string) => (await p.getByTestId(`set-${tab}-${key}`).getAttribute('data-checked')) === 'true';
+      /** Flips one switch in Settings, waits for the server to save it, and closes Settings. */
+      const setSwitch = async (p: Page, tab: 'notify' | 'privacy', key: string, on: boolean) => {
+        await openTab(p, tab);
+        if ((await isOn(p, tab, key)) !== on) {
+          const saved = p.waitForResponse((r: Page) => r.url().endsWith('/me/settings') && r.request().method() === 'PATCH');
+          await p.getByTestId(`set-${tab}-${key}`).locator('input').click();
+          const res = await saved;
+          if (!res.ok()) throw new Error(`saving ${tab}.${key} failed with ${res.status()}`);
+        }
+        if ((await isOn(p, tab, key)) !== on) throw new Error(`${tab}.${key} should be ${on ? 'on' : 'off'}`);
+        await p.getByTestId('settings').getByLabel('close').click();
+      };
+
+      // 1. friend requests off (D42): B's search no longer finds A, and A's profile says so
+      await setSwitch(a, 'privacy', 'friendRequests', false);
+      await b.getByTestId('find-friends').click();
+      await b.getByTestId('friend-search').fill(nameA);
+      await b.getByTestId('no-results').waitFor({ timeout: 10_000 });
+      await b.goto(`${BASE}/u/${encodeURIComponent(nameA)}?e2e=1&fast=1`);
+      await b.locator('[data-testid=friend-state][data-relation=closed]').waitFor({ timeout: 15_000 });
+      await setSwitch(a, 'privacy', 'friendRequests', true);
+
+      // 2. pop-ups off (D41): B's request (A is found again) only raises A's bell count
+      await setSwitch(a, 'notify', 'popups', false);
+      await b.goto(`${BASE}/friends?tab=find&e2e=1&fast=1`);
+      await b.getByTestId('friend-search').fill(nameA);
+      const rowA = b.getByTestId('search-results').getByTestId(`friend-${nameA}`);
+      await rowA.waitFor({ timeout: 10_000 });
+      await rowA.getByTestId('add-friend').click();
+      await rowA.getByTestId('cancel-request').waitFor({ timeout: 10_000 });
+      await a.getByTestId('bell-count').filter({ hasText: '2' }).waitFor({ timeout: 10_000 });
+      await sleep(300);
+      if (await a.locator('[data-testid=note-popup][data-kind=friendRequest]').count()) throw new Error('pop-ups are off: the request must not pop up');
+      await a.getByTestId('bell').click();
+      const panel = a.getByTestId('notifications');
+      await panel.locator('[data-kind=friendRequest]').waitFor({ timeout: 10_000 });
+      await panel.getByTestId('note-accept').click();
+      await panel.locator('[data-kind=friendRequest]').waitFor({ state: 'detached', timeout: 10_000 });
+      await panel.getByLabel('close').click();
+
+      // 3. online status off (D42): B sees A offline at once, then online again
+      await b.getByTestId('tab-friends').click();
+      await waitStatus(b, nameA, 'online');
+      await setSwitch(a, 'privacy', 'onlineStatus', false);
+      await waitStatus(b, nameA, 'offline');
+      await setSwitch(a, 'privacy', 'onlineStatus', true);
+      await waitStatus(b, nameA, 'online');
+      // a clean screenshot: B's own pop-ups closed and the toasts gone
+      const closeB = b.locator('[data-testid=note-popup] button[aria-label=close]');
+      for (let i = 0; i < 4 && (await closeB.count()); i++) await closeB.first().click().catch(() => {});
+      await b.waitForFunction(() => !document.querySelector('[data-testid=toast]'), null, { timeout: 10_000 });
+      await openTab(b, 'notify');
+      await sleep(300);
+      await b.screenshot({ path: path.join(OUT, 'settings-notify.png') });
+      await b.getByTestId('settings').getByLabel('close').click();
+
+      // 4. invitations off (D42): B is told so, and nothing reaches A
+      await setSwitch(a, 'privacy', 'invitations', false);
+      await b.getByTestId('friends-back').click();
+      await createRoom(b);
+      await b.getByTestId('invite-friends-open').click();
+      const inv = b.getByTestId('invite-friends');
+      await inv.getByTestId(`friend-${nameA}`).getByTestId('invite-friend').click();
+      await b.locator('[data-testid=toast][data-kind=error]').filter({ hasText: 'not taking invitations' }).waitFor({ timeout: 10_000 });
+      if (await inv.getByTestId('invite-sent').count()) throw new Error('a refused invitation must not show as sent');
+      const notesA = await notesOf(a);
+      if (notesA.includes('roomInvite')) throw new Error('A has invitations off and must not get one');
+      await inv.getByLabel('close').click();
+
+      // 5. rankings off (D42): A's rank card and the rankings page say A is hidden
+      await setSwitch(a, 'privacy', 'rankings', false);
+      await a.locator('[data-testid=my-rank][data-hidden="1"]').waitFor({ timeout: 15_000 });
+      await a.getByTestId('rankings-link').click();
+      await a.getByTestId('rankings-hidden').waitFor({ timeout: 15_000 });
+      await a.locator('[data-testid=leaderboard][data-loaded="1"]').waitFor({ timeout: 15_000 });
+      await sleep(300);
+      await a.screenshot({ path: path.join(OUT, 'rankings-hidden-ar.png') });
+      await a.getByTestId('rankings-back').click();
+      await a.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+
+      // 6. saved with the player (D43): a second device opens with A's switches and follows a change live
+      const a2 = await a.context().newPage();
+      await a2.goto(`${BASE}/?e2e=1&fast=1`);
+      await a2.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+      await openTab(a2, 'privacy');
+      const privacy: Record<string, boolean> = {};
+      for (const k of ['onlineStatus', 'friendRequests', 'invitations', 'rankings']) privacy[k] = await isOn(a2, 'privacy', k);
+      const want = { onlineStatus: true, friendRequests: true, invitations: false, rankings: false };
+      if (JSON.stringify(privacy) !== JSON.stringify(want)) throw new Error(`the second device shows ${JSON.stringify(privacy)}`);
+      await sleep(300);
+      await a2.screenshot({ path: path.join(OUT, 'settings-privacy-ar.png') });
+      await setSwitch(a, 'privacy', 'rankings', true);
+      await a2.locator('[data-testid=set-privacy-rankings][data-checked=true]').waitFor({ timeout: 10_000 });
+      await a2.getByTestId('settings-tab-notify').click();
+      if (await isOn(a2, 'notify', 'popups')) throw new Error('pop-ups should still be off on the second device');
+      // the Account tab (D43): my sign-in email and method, shown only to me, and a password reset link on request
+      await a2.getByTestId('settings-tab-account').click();
+      await a2.getByTestId('account-email').filter({ hasText: `quiet_${digits}@example.com` }).waitFor({ timeout: 10_000 });
+      if ((await a2.getByTestId('account-method').getAttribute('data-method')) !== 'email') throw new Error('A signed up with an email and password');
+      await a2.getByTestId('change-password').click();
+      await a2.locator('[data-testid=toast][data-kind=info]').waitFor({ timeout: 10_000 });
+
+      // the refused invitation is the only failed request
+      const errs = [...aw.errors, ...bw.errors].filter((e) => !/GPU stall|THREE\.Clock|WebGL|status of 403/.test(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      for (const p of [a, b]) await p.context().close();
+      return `requests off → no search result + "not taking requests" on the profile; pop-ups off → bell 2, no pop-up; online status off → offline, then online; invitations off → B told, A's notes: ${notesA.join(', ')}; rankings off → hidden note; second device: ${JSON.stringify(privacy)}, then rankings on live; Account tab: email, method, reset link sent`;
     });
   } finally {
     await browser.close();

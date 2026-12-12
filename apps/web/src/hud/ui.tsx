@@ -29,7 +29,7 @@ export function Toasts() {
   return (
     <div className="pointer-events-none fixed inset-x-0 top-3 z-[60] flex flex-col items-center gap-2 px-4">
       {toasts.map((t) => (
-        <div key={t.id} className={`pop rounded-full px-4 py-2 text-sm font-bold shadow-lg ${t.kind === 'error' ? 'bg-uno-red' : 'bg-night-700'}`}>
+        <div key={t.id} className={`pop rounded-full px-4 py-2 text-sm font-bold shadow-lg ${t.kind === 'error' ? 'bg-uno-red' : 'bg-night-700'}`} data-testid="toast" data-kind={t.kind}>
           {t.text}
         </div>
       ))}

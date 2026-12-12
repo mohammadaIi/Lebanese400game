@@ -40,6 +40,14 @@ by one pop-up per match; win streaks and bid success on every profile:
 |---|---|---|
 | ![Rankings](docs/screenshots/rankings-desktop.jpg) | ![Badges, Arabic](docs/screenshots/achievements-ar.jpg) | ![Badge pop-up](docs/screenshots/badge-popup.jpg) |
 
+Notification and privacy settings (Phase 5d, D41–D43): switch off any kind of notification or just the pop-ups;
+appear offline to friends, stop new friend requests or invitations, or hide from the rankings. Saved with the player
+on the server, so they apply on every device at once:
+
+| Privacy (Arabic) | Notifications | Hidden from the rankings (Arabic) |
+|---|---|---|
+| ![Privacy settings, Arabic](docs/screenshots/settings-privacy-ar.jpg) | ![Notification settings](docs/screenshots/settings-notify.jpg) | ![Hidden from the rankings, Arabic](docs/screenshots/rankings-hidden-ar.jpg) |
+
 ## Repository layout
 
 ```
