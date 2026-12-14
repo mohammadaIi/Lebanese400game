@@ -284,6 +284,8 @@ async function click3d(page: Page, name: string, local?: [number, number, number
  * The test players choose their bid and card as the server's bots would, then use the UI like a person.
  * Random play made matches drag on: a team only wins while the partner is not negative, and a player who
  * misses bid after bid holds the team back (matches to 12 points of 15+ rounds were seen).
+ * MATCH_ROUNDS_NOTE: even bots go negative now and then, so a match to 12 is usually 5–6 rounds but sometimes
+ * far more (2,000 simulated: 0.8% over 20 rounds, 0.1% over 25, none over 40). Whole-match checks allow ~30.
  */
 const views = new WeakMap<Page, MatchView>();
 const choices = { bot: 0, random: 0 };
@@ -536,7 +538,8 @@ async function main(): Promise<void> {
       await a.getByTestId('fill-bots').click();
       await sleep(200);
       await a.getByTestId('start').click();
-      await playUntil(a, async () => (await gameAttr(a))?.end === '1', 12 * 60_000);
+      // ~30 rounds: a match to 12 is usually 5–6 rounds but can run long (MATCH_ROUNDS_NOTE)
+      await playUntil(a, async () => (await gameAttr(a))?.end === '1', 16 * 60_000);
       await a.getByTestId('back-home').click();
       await a.getByTestId('dashboard').waitFor({ timeout: 20_000 });
       await a.waitForFunction(() => document.querySelector('[data-testid=stat-games] div')?.textContent === '1', null, { timeout: 10_000 });
@@ -915,7 +918,7 @@ async function main(): Promise<void> {
       // a pop-up can come and go while the other player is still stepping, so watch for it from the start
       const popup = (p: Page, shot: string): Promise<string> => {
         const pop = p.locator('[data-testid=note-popup][data-kind=achievement]').first();
-        const seen = pop.waitFor({ timeout: 20 * 60_000 }).then(async () => {
+        const seen = pop.waitFor({ timeout: 25 * 60_000 }).then(async () => {
           const text = plain(await pop.textContent());
           await sleep(700); // let it finish appearing
           await p.screenshot({ path: path.join(OUT, shot) });
@@ -925,7 +928,7 @@ async function main(): Promise<void> {
         return seen;
       };
       const pops = [popup(a, 'badge-popup.png'), popup(b, 'badge-popup-ar.png')] as const;
-      const deadline = Date.now() + 14 * 60_000;
+      const deadline = Date.now() + 22 * 60_000; // ~30 rounds (MATCH_ROUNDS_NOTE)
       const done = { a: false, b: false };
       while (Date.now() < deadline && !(done.a && done.b)) {
         const ra = done.a ? 'end' : await step(a);
@@ -1202,7 +1205,7 @@ async function main(): Promise<void> {
       await app.getByTestId('start').click();
 
       let shot = false;
-      const end = Date.now() + 25 * 60_000;
+      const end = Date.now() + 38 * 60_000; // ~30 rounds (MATCH_ROUNDS_NOTE)
       while (Date.now() < end) {
         const [ra, rw] = [await step(app), await step(web)];
         if (!shot && (await gameAttr(app))?.playable) {
