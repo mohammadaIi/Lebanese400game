@@ -165,12 +165,17 @@ interface Watch {
   stickers: number;
 }
 
+/** Browser contexts not closed yet; `check` closes the ones a check left open (e.g. when it failed half-way). */
+const openContexts = new Set<Page>();
+
 async function newPage(
   browser: Page,
   opts: { mobile?: boolean; lang?: 'ar' | 'en'; quality?: string; size?: [number, number] } = {},
 ): Promise<{ page: Page; watch: Watch }> {
   const [w, h] = opts.size ?? [1280, 760];
   const ctx = await browser.newContext(opts.mobile ? { ...devices['iPhone 13'] } : { viewport: { width: w, height: h }, deviceScaleFactor: 1 });
+  openContexts.add(ctx);
+  ctx.on('close', () => openContexts.delete(ctx));
   const page = await ctx.newPage();
   const watch: Watch = { errors: [], aceEvents: 0, stickers: 0 };
   page.on('pageerror', (e: Error) => watch.errors.push(e.message));
@@ -378,12 +383,15 @@ async function check(name: string, fn: () => Promise<string>): Promise<void> {
   // E2E_ONLY=<text> runs just the checks whose name contains it (handy while developing one)
   if (!wanted(name)) return;
   const t0 = Date.now();
+  const took = () => `${((Date.now() - t0) / 1000).toFixed(1)} s`;
   try {
     const detail = await fn();
-    results.push({ name, ok: true, detail: `${detail} (${((Date.now() - t0) / 1000).toFixed(1)} s)` });
+    results.push({ name, ok: true, detail: `${detail} (${took()})` });
   } catch (err) {
-    results.push({ name, ok: false, detail: err instanceof Error ? err.message : String(err) });
+    results.push({ name, ok: false, detail: `${err instanceof Error ? err.message : String(err)} (after ${took()})` });
   }
+  // a check that failed half-way leaves its pages open, and every open 3D table slows the checks after it
+  for (const ctx of [...openContexts]) await ctx.close().catch(() => {});
   console.log(`${results.at(-1)!.ok ? '✔' : '✘'} ${name} — ${results.at(-1)!.detail}`);
 }
 
