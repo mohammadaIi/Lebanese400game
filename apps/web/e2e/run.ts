@@ -22,7 +22,8 @@
  *     on, each checked from the other player's side; saved with the player and followed live on a second device.
  * Screenshots: desktop, phone (Arabic), spectator, lobby, friends, rankings, badges and settings (Arabic phone + English desktop).
  * E2E_ONLY=<text> runs only the checks whose name contains it, e.g. E2E_ONLY=rankings (E2E_ONLY=app: the app's checks).
- * E2E_DEBUG=1 also logs each player step (time taken, what the page showed) and, every 30 s, the pages still open.
+ * E2E_DEBUG=1 also logs each player step (time taken, what the page showed), every 30 s the pages still open,
+ * and at the end how many of the test players' moves were the bots' choice.
  * The 3D table is drawn in software here, so run this on an otherwise idle machine: a build running beside it
  * can push the long matches past their time limits.
  */
