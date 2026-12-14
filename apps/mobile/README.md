@@ -67,6 +67,9 @@ EXPO_PUBLIC_SERVER_PICKER=1 ./gradlew assembleRelease -PreactNativeArchitectures
   needs the owner's own upload key (Phase 8).
 - **Generated folders:** `android/` and `ios/` are not committed. `expo prebuild` makes them again from
   `app.config.ts`.
+- **Rebuilding:** Gradle only watches `apps/mobile` for changes to the game code. After changing
+  `packages/` or `assets/`, delete `android/app/build/generated` first, so the game code and media are
+  packed again.
 
 ## iOS
 

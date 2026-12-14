@@ -4,7 +4,11 @@
  * tablets turn freely; coming back to the app reconnects at once (D47).
  */
 import '../src/boot';
-import { Cairo_400Regular, Cairo_700Bold, Cairo_900Black, useFonts } from '@expo-google-fonts/cairo';
+// one file per weight: the package's main entry would bundle all eight weights
+import { Cairo_400Regular } from '@expo-google-fonts/cairo/400Regular';
+import { Cairo_700Bold } from '@expo-google-fonts/cairo/700Bold';
+import { Cairo_900Black } from '@expo-google-fonts/cairo/900Black';
+import { useFonts } from '@expo-google-fonts/cairo/useFonts';
 import { client } from '@l400/client/net';
 import { Stack } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
