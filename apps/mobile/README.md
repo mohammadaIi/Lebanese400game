@@ -49,7 +49,8 @@ The app finds the game server on the same computer by itself. A web player can j
 A test build installs from the APK file, with no store involved. It asks for the game server's address,
 for example `192.168.1.5:8080`, which is the computer running `pnpm dev:server` on the same Wi-Fi (D48).
 
-**To install:** open the `.apk` on the phone and allow "install unknown apps" when Android asks.
+**To install:** open the `.apk` on the phone and allow "install unknown apps" when Android asks. The app
+asks for no special permissions: only internet, sound and keeping the screen on during a match.
 
 **To build it yourself:**
 - Needs JDK 17 or newer and the Android SDK: platform 37, build-tools 37.0.0, NDK 27.1.12297006.

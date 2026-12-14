@@ -33,6 +33,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: 'com.lebanese400.app',
+    // Expo's starting template asks for these; the game needs only the internet, audio and keeping the screen on
+    blockedPermissions: [
+      'android.permission.SYSTEM_ALERT_WINDOW',
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.VIBRATE',
+    ],
   },
   // the name under the icon: «٤٠٠ اللبنانية» on Arabic iPhones
   locales: { ar: './locales/ar.json', en: './locales/en.json' },
