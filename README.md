@@ -106,4 +106,8 @@ pnpm dev:mobile                    # phone app: scan the QR code with Expo Go (a
 pnpm --filter @l400/server smoke   # full match over real sockets
 pnpm e2e                           # full match through the real UI in headless Chromium
 E2E_ONLY=stickers pnpm e2e         # just the checks whose name contains "stickers"
+E2E_DEBUG=1 pnpm e2e               # also log each player step's time and the pages still open
 ```
+
+The end-to-end run draws the 3D table in software (no graphics card), so give it an otherwise idle
+machine: a build running at the same time can slow the long matches past their time limits.
