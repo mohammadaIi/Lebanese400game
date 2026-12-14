@@ -13,6 +13,7 @@
     "e2e": "pnpm --filter @l400/web e2e",
     "dev:server": "pnpm --filter @l400/server dev",
     "dev:web": "pnpm --filter @l400/web dev",
+    "dev:mobile": "pnpm --filter @l400/mobile start",
     "textures": "tsx tools/textures/bake.ts"
   },
   "devDependencies": {

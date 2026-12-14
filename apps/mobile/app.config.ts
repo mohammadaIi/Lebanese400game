@@ -4,6 +4,11 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  * The phone apps (D44). Name, links and IDs are placeholders the owner can
  * change until the first store upload (D48, Phase 8).
  */
+
+// Test builds (D48) type the address of a computer on the home Wi-Fi, which
+// serves plain http; store builds only talk to the https server.
+const testBuild = process.env.EXPO_PUBLIC_SERVER_PICKER === '1';
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: 'Lebanese 400',
@@ -17,7 +22,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     bundleIdentifier: 'com.lebanese400.app',
     supportsTablet: true,
-    infoPlist: { CFBundleAllowMixedLocalizations: true, ITSAppUsesNonExemptEncryption: false },
+    infoPlist: {
+      CFBundleAllowMixedLocalizations: true,
+      ITSAppUsesNonExemptEncryption: false,
+      ...(testBuild && {
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
+        NSLocalNetworkUsageDescription: 'Test builds connect to the game server on your Wi-Fi.',
+      }),
+    },
   },
   android: {
     package: 'com.lebanese400.app',
@@ -35,6 +47,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-video', { supportsBackgroundPlayback: false, supportsPictureInPicture: false }],
     'expo-screen-orientation',
     'expo-localization',
-    ['expo-build-properties', { android: { buildArchs: ['arm64-v8a', 'armeabi-v7a'] } }],
+    [
+      'expo-build-properties',
+      { android: { buildArchs: ['arm64-v8a', 'armeabi-v7a'], ...(testBuild && { usesCleartextTraffic: true }) } },
+    ],
   ],
 });

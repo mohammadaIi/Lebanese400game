@@ -54,13 +54,16 @@ on the server, so they apply on every device at once:
 packages/engine   Pure TypeScript rules engine (no I/O): deck, dealing, bidding, tricks,
                   scoring, match state machine, redacted views, strategic bot, simulator
 packages/shared   Client/server protocol: zod schemas for every socket message + payload types
+packages/client   Client core shared by the web and the phone apps: game flow, animations, stores,
+                  texts (Arabic/English) and the 3D table (`.native` files for phones)
 apps/server       Real-time game server (Fastify + Socket.IO + Postgres) — see apps/server/README.md
 apps/web          Web client: 3D café-terrace table, lobby, invites, Arabic/English — see apps/web/README.md
+apps/mobile       Android and iOS app (Expo / React Native), same table and server — see apps/mobile/README.md
 assets/           Shared sounds, music and video stickers (Ace of Hearts clip, original generated audio,
                   owner-supplied sticker clips) — see assets/CREDITS.md
 tools/audio/      Scripts that cut the Ace clip and synthesize the original sounds (`pnpm audio`)
 tools/stickers/   Script that turns the owner's clips into sticker video + sound + thumbnail
-apps/mobile       Coming in Phase 6
+tools/textures/   Saves the card and terrace pictures as images for the phone apps (`pnpm textures`)
 docs/             decision register
 ```
 
@@ -90,6 +93,7 @@ pnpm test                          # all workspace tests
 pnpm typecheck
 pnpm dev:server                    # game server on :8080
 pnpm dev:web                       # web app on :5173 (open it, enter a name, create a room, fill bots)
+pnpm dev:mobile                    # phone app: scan the QR code with Expo Go (apps/mobile/README.md)
 pnpm --filter @l400/server smoke   # full match over real sockets
 pnpm e2e                           # full match through the real UI in headless Chromium
 E2E_ONLY=stickers pnpm e2e         # just the checks whose name contains "stickers"
