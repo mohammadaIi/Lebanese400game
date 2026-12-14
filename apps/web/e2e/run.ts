@@ -2,6 +2,9 @@
  * End-to-end tests in real Chromium against the real server (dev timings).
  *   pnpm --filter @l400/web e2e            (writes screenshots to apps/web/e2e-output/)
  *
+ * The test players act only through the UI (tap the deck, bid buttons, tap or swipe cards); they choose
+ * their bid and card as the server's bots would, from the game state their own page receives.
+ *
  * Scenarios
  *  1. Full match through the UI: guest → create → fill bots → deal (tap deck) → bid → play every card
  *     by clicking it, until the match ends. No page errors.
@@ -28,6 +31,7 @@ import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { chooseBotAction, type MatchView } from '@l400/engine';
 
 const require = createRequire(import.meta.url);
 // Playwright is pre-installed globally (resolved through NODE_PATH).
@@ -176,7 +180,14 @@ async function newPage(
   page.on('websocket', (ws: Page) =>
     ws.on('framereceived', (f: { payload: unknown }) => {
       const s = String(f.payload);
-      if (s.startsWith('42["game:state"')) watch.aceEvents += (s.match(/"type":"cardPlayed","seat":\d,"cardId":"HA"/g) ?? []).length;
+      if (s.startsWith('42["game:state"')) {
+        watch.aceEvents += (s.match(/"type":"cardPlayed","seat":\d,"cardId":"HA"/g) ?? []).length;
+        try {
+          views.set(page, (JSON.parse(s.slice(2)) as [string, { view: MatchView }])[1].view);
+        } catch {
+          /* unreadable frame: this player falls back to a random card */
+        }
+      }
       if (s.startsWith('42["room:sticker"')) watch.stickers += 1;
     }),
   );
@@ -263,6 +274,24 @@ async function click3d(page: Page, name: string, local?: [number, number, number
   return true;
 }
 
+/**
+ * The last game:state each page received: that player's own view, as the server sends it (other hands hidden).
+ * The test players choose their bid and card as the server's bots would, then use the UI like a person.
+ * Random play made matches drag on: a team only wins while the partner is not negative, and a player who
+ * misses bid after bid holds the team back (matches to 12 points of 15+ rounds were seen).
+ */
+const views = new WeakMap<Page, MatchView>();
+const choices = { bot: 0, random: 0 };
+
+function botMove(page: Page): ReturnType<typeof chooseBotAction> {
+  const view = views.get(page);
+  try {
+    return view ? chooseBotAction(view) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** One step of a human player using only the UI. Returns 'end' when the match is over. */
 async function step(page: Page, bid = 3): Promise<'end' | 'acted' | 'idle'> {
   if (!process.env.E2E_DEBUG) return stepOnce(page, bid);
@@ -280,7 +309,9 @@ async function stepOnce(page: Page, bid: number): Promise<'end' | 'acted' | 'idl
   if (a.end) return 'end';
   if (a.candeal === '1') return (await click3d(page, 'deck-hit')) ? 'acted' : 'idle';
   if (a.bidding) {
-    await page.getByTestId(`bid-${bid}`).click();
+    const move = botMove(page);
+    choices[move?.type === 'bid' ? 'bot' : 'random'] += 1;
+    await page.getByTestId(`bid-${move?.type === 'bid' ? move.amount : bid}`).click();
     return 'acted';
   }
   if (a.tie) {
@@ -288,7 +319,11 @@ async function stepOnce(page: Page, bid: number): Promise<'end' | 'acted' | 'idl
     return 'acted';
   }
   if (a.playable) {
-    const id = a.playable.split(',')[Math.floor(Math.random() * a.playable.split(',').length)];
+    const ids = a.playable.split(',');
+    const move = botMove(page);
+    const pick = move?.type === 'play' && ids.includes(move.cardId) ? move.cardId : null;
+    choices[pick ? 'bot' : 'random'] += 1;
+    const id = pick ?? ids[Math.floor(Math.random() * ids.length)];
     // tap the visible top-left corner of the card (cards overlap in the fan), then tap again to play
     if (!(await click3d(page, `card-${id}`, [-0.27, 0.38, 0.01]))) return 'idle';
     await sleep(60);
@@ -1251,6 +1286,7 @@ async function main(): Promise<void> {
     shutdown();
   }
   const failed = results.filter((r) => !r.ok);
+  if (process.env.E2E_DEBUG) console.log(`\ntest players' choices: ${choices.bot} as the bots would, ${choices.random} default or random (no usable game state)`);
   console.log(`\n${results.length - failed.length}/${results.length} passed. Output: ${OUT}`);
   process.exit(failed.length ? 1 : 0);
 }
