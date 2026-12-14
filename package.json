@@ -12,9 +12,11 @@
     "audio": "tsx tools/audio/synth.ts",
     "e2e": "pnpm --filter @l400/web e2e",
     "dev:server": "pnpm --filter @l400/server dev",
-    "dev:web": "pnpm --filter @l400/web dev"
+    "dev:web": "pnpm --filter @l400/web dev",
+    "textures": "tsx tools/textures/bake.ts"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15"
   }
 }
