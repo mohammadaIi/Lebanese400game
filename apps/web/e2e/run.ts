@@ -262,8 +262,17 @@ async function click3d(page: Page, name: string, local?: [number, number, number
 
 /** One step of a human player using only the UI. Returns 'end' when the match is over. */
 async function step(page: Page, bid = 3): Promise<'end' | 'acted' | 'idle'> {
+  if (!process.env.E2E_DEBUG) return stepOnce(page, bid);
+  // E2E_DEBUG: one line per step — clock, page width, result, how long it took, what the page showed
+  const t0 = Date.now();
+  const before = await gameAttr(page);
+  const r = await stepOnce(page, bid);
+  console.log(`${new Date().toISOString().slice(11, 23)} w${page.viewportSize()?.width} ${r} ${Date.now() - t0}ms ${JSON.stringify(before)}`);
+  return r;
+}
+
+async function stepOnce(page: Page, bid: number): Promise<'end' | 'acted' | 'idle'> {
   const a = await gameAttr(page);
-  if (process.env.E2E_DEBUG) console.log('step', JSON.stringify(a));
   if (!a) return 'idle';
   if (a.end) return 'end';
   if (a.candeal === '1') return (await click3d(page, 'deck-hit')) ? 'acted' : 'idle';
