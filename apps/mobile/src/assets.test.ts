@@ -40,4 +40,19 @@ describe('app media list', () => {
     expect([...textures.keys()].sort()).toEqual(['cards', 'city', 'mat', 'tiles', 'wood']);
     for (const path of textures.values()) expect(existsSync(resolve(here, path)), path).toBe(true);
   });
+
+  it('gives every file its own Android resource name', () => {
+    // Android files them by folder and name without the extension, pictures in one
+    // place and everything else in another: `s1.mp3` beside `s1.mp4` breaks the build
+    const owner = new Map<string, string>();
+    for (const path of [...media.values(), ...entries('TEXTURES').values()]) {
+      const file = resolve(here, path);
+      const kind = /\.(png|jpe?g|gif|webp|bmp)$/i.test(file) ? 'drawable' : 'raw';
+      const name = file.replace(/\.[^./]+$/, '').toLowerCase().replace(/\//g, '_').replace(/[^a-z0-9_]/g, '');
+      const key = `${kind}/${name}`;
+      expect(owner.get(key), `${path} clashes with ${owner.get(key)}`).toBeUndefined();
+      owner.set(key, path);
+    }
+    expect(owner.size).toBe(media.size + 5);
+  });
 });

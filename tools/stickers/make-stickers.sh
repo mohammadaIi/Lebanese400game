@@ -3,10 +3,11 @@
 #   usage: tools/stickers/make-stickers.sh clip1.mp4 clip2.mp4 … (in sticker order s1, s2, …)
 # For each clip writes, in assets/stickers/:
 #   sN.mp4  muted video (H.264, longest side ≤ 320 px, constant 30 fps, fast start)
-#   sN.mp3  its sound, levelled to the same loudness as the game sounds (peaks kept below −1.5 dB)
+#   sN-sound.mp3  its sound, levelled to the same loudness as the game sounds (peaks kept below −1.5 dB)
 #   sN.jpg  thumbnail for the sticker picker
 # Video and sound are separate so phones can play the sound through the game's
-# (already unlocked) audio engine while the video plays muted.
+# (already unlocked) audio engine while the video plays muted. The sound's name
+# differs from the video's because Android files them by name without the extension.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$HERE/../../assets/stickers"
@@ -37,7 +38,7 @@ for src in "$@"; do
   ffmpeg -y -hide_banner -loglevel error -ss "$start" -i "$src" -an -vf "$vf" \
     -c:v libx264 -profile:v main -preset slow -crf 27 -movflags +faststart -map_metadata -1 "$OUT/s$n.mp4"
   ffmpeg -y -hide_banner -loglevel error -ss "$start" -i "$src" -vn -af "volume=${gain}dB,afade=t=in:d=0.015,areverse,afade=t=in:d=0.04,areverse" \
-    -ar 44100 -ac 2 -c:a libmp3lame -b:a 96k -map_metadata -1 "$OUT/s$n.mp3"
+    -ar 44100 -ac 2 -c:a libmp3lame -b:a 96k -map_metadata -1 "$OUT/s$n-sound.mp3"
   dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$OUT/s$n.mp4")"
   ffmpeg -y -hide_banner -loglevel error -ss "$(awk -v d="$dur" 'BEGIN { printf "%.2f", d * 0.45 }')" -i "$OUT/s$n.mp4" \
     -frames:v 1 -vf "scale='if(gt(iw,ih),min(160,iw),-2)':'if(gt(iw,ih),-2,min(160,ih))'" -q:v 4 "$OUT/s$n.jpg"

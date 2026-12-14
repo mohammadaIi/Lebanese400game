@@ -20,7 +20,8 @@ export interface Sticker {
   mood: StickerMood;
 }
 
-const files = (id: StickerId) => ({ video: `stickers/${id}.mp4`, audio: `stickers/${id}.mp3`, poster: `stickers/${id}.jpg` });
+// the sound is not `${id}.mp3`: Android files the phone app's sounds and videos by name without the extension
+const files = (id: StickerId) => ({ video: `stickers/${id}.mp4`, audio: `stickers/${id}-sound.mp3`, poster: `stickers/${id}.jpg` });
 
 export const STICKERS: readonly Sticker[] = [
   { id: 's1', ...files('s1'), width: 320, height: 316, durationMs: 2267, mood: 'tease' }, // shouting, then laughing
