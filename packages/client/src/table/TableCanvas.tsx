@@ -1,11 +1,11 @@
 import { Canvas, useThree } from '@react-three/fiber';
 import { useEffect, useState } from 'react';
 import * as THREE from 'three';
-import { E2E } from '../flags';
+import { clientConfig } from '../config';
 import type { Quality } from '../net/store';
+import { CameraRig } from './CameraRig';
 import { CardsLayer, type CardsLayerProps } from './CardsLayer';
 import { loadAtlas } from './cards3d';
-import { cameraFor } from './layout';
 import { Terrace } from './Terrace';
 
 declare global {
@@ -17,11 +17,11 @@ declare global {
   }
 }
 
-/** Test hook (dev builds or ?e2e=1): page coordinates of a named 3D object, so tests can click real cards. */
+/** Test hook (dev builds or ?e2e=1, set with `configureClient({ testHooks })`): page coordinates of a named 3D object, so tests can click real cards. */
 function TestHooks() {
   const { scene, camera, gl } = useThree();
   useEffect(() => {
-    if (!E2E) return;
+    if (!clientConfig().testHooks) return;
     const v = new THREE.Vector3();
     window.__l400Scene = {
       project(name, local) {
@@ -46,18 +46,6 @@ function TestHooks() {
       delete window.__l400Scene;
     };
   }, [scene, camera, gl]);
-  return null;
-}
-
-function CameraRig() {
-  const { camera, size } = useThree();
-  useEffect(() => {
-    const c = cameraFor(size.width / Math.max(1, size.height));
-    camera.position.set(...c.position);
-    (camera as THREE.PerspectiveCamera).fov = c.fov;
-    camera.lookAt(...c.target);
-    camera.updateProjectionMatrix();
-  }, [camera, size]);
   return null;
 }
 

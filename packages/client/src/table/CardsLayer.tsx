@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import type { DisplayState } from '../game/driver';
 import { backMaterial, bodyMaterial, cardGeometry, faceMaterial } from './cards3d';
 import { classifySwipe, pastPlayLine } from './gesture';
+import { pointerXY } from './pointer';
 import { dealTarget, deckSlot, handDragOffset, myHand, opponentRow, openRow, pileSlot, posOf, rowExit, trickSlot, type Xform } from './layout';
 
 const tmpQ = new THREE.Quaternion();
@@ -120,8 +121,9 @@ function FaceCard({
     e.stopPropagation();
     press.current = null;
     setReady(false);
-    const dx = e.nativeEvent.clientX - p.x0;
-    const dy = e.nativeEvent.clientY - p.y0;
+    const { x, y } = pointerXY(e.nativeEvent);
+    const dx = x - p.x0;
+    const dy = y - p.y0;
     const result = cancelled ? 'cancel' : classifySwipe({ dx, dy, vy: p.vy, viewportH });
     if (result === 'play' && onSwipePlay?.(item.id)) {
       heldSince.current = performance.now();
@@ -138,7 +140,7 @@ function FaceCard({
           if (press.current) return;
           // keep this card's pointer even when the finger leaves it while sliding up
           (e.target as unknown as Element).setPointerCapture(e.pointerId);
-          const { clientX: x, clientY: y } = e.nativeEvent;
+          const { x, y } = pointerXY(e.nativeEvent);
           press.current = { pointerId: e.pointerId, x0: x, y0: y, lastY: y, lastT: performance.now(), vy: 0 };
           heldSince.current = null;
         },
@@ -146,7 +148,7 @@ function FaceCard({
           const p = press.current;
           if (!p || e.pointerId !== p.pointerId) return;
           e.stopPropagation();
-          const { clientX: x, clientY: y } = e.nativeEvent;
+          const { x, y } = pointerXY(e.nativeEvent);
           const now = performance.now();
           const inst = (p.lastY - y) / Math.max(1, now - p.lastT);
           p.vy = p.vy * 0.4 + inst * 0.6;
@@ -159,7 +161,9 @@ function FaceCard({
           if (past !== ready) setReady(past);
         },
         onPointerUp: (e: ThreeEvent<PointerEvent>) => end(e, false),
-        onPointerCancel: (e: ThreeEvent<PointerEvent>) => end(e, true),
+        // A cancelled touch (the browser or the phone took it over) reaches the card as a
+        // leave: the card goes back into the hand. While dragging, the captured card never leaves.
+        onPointerLeave: (e: ThreeEvent<PointerEvent>) => end(e, true),
       }
     : {};
 

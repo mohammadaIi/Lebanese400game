@@ -18,11 +18,10 @@ import {
   type StickerId,
 } from '@l400/shared';
 import { io, type Socket } from 'socket.io-client';
+import { serverUrl } from '../config';
 import { accountSettings } from './accountSettings';
 import { socialEvents } from './social';
 import { type Session, setSession, useApp } from './store';
-
-export const SERVER_URL: string = (import.meta.env.VITE_SERVER_URL as string | undefined) ?? `${location.protocol}//${location.hostname}:8080`;
 
 export class RequestError extends Error {
   constructor(readonly error: ApiError) {
@@ -41,7 +40,7 @@ class GameClient {
   // ---- HTTP ----------------------------------------------------------------
 
   async guestLogin(displayName: string): Promise<Session> {
-    const res = await fetch(`${SERVER_URL}/auth/guest`, {
+    const res = await fetch(`${serverUrl()}/auth/guest`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ displayName }),
@@ -54,7 +53,7 @@ class GameClient {
   }
 
   async preview(code: string): Promise<RoomPreview | null> {
-    const res = await fetch(`${SERVER_URL}/rooms/${encodeURIComponent(code)}`);
+    const res = await fetch(`${serverUrl()}/rooms/${encodeURIComponent(code)}`);
     return res.ok ? ((await res.json()) as RoomPreview) : null;
   }
 
@@ -64,7 +63,7 @@ class GameClient {
     const session = useApp.getState().session;
     if (!session || this.socket) return;
     useApp.setState({ connection: 'connecting' });
-    const socket = io(SERVER_URL, { auth: { token: session.token }, transports: ['websocket'], reconnectionDelayMax: 4000 });
+    const socket = io(serverUrl(), { auth: { token: session.token }, transports: ['websocket'], reconnectionDelayMax: 4000 });
     this.socket = socket;
 
     socket.on('connect', () => {
@@ -114,6 +113,11 @@ class GameClient {
     if (!this.socket) return;
     this.disconnect();
     this.connect();
+  }
+
+  /** Back in the foreground (phone apps, D47): reconnect at once instead of waiting for the next retry. */
+  wake(): void {
+    if (this.socket && !this.socket.connected) this.socket.connect();
   }
 
   disconnect(): void {

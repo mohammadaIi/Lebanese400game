@@ -1,35 +1,14 @@
 import type { RoundResult, Seat } from '@l400/engine';
 import { screenPosition, teamOf } from '@l400/engine';
-import type { RoomSnapshot, TurnTimer } from '@l400/shared';
-import { useEffect, useState } from 'react';
+import type { RoomSnapshot } from '@l400/shared';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { DisplayState } from '../game/driver';
-import { useApp } from '../net/store';
+import type { DisplayState } from '@l400/client/game';
+import { useApp } from '@l400/client/net';
+import { seatName } from '@l400/client/ui';
 import { Avatar, botAvatar, Modal } from './ui';
 
-export function useNow(ms = 250): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(id);
-  }, [ms]);
-  return now;
-}
-
-/** Seconds left on the server timer (corrected for clock offset). */
-export function secondsLeft(timer: TurnTimer | null, now: number, offset: number): { left: number; total: number } | null {
-  if (!timer) return null;
-  const serverNow = now + offset;
-  const total = (timer.deadline - timer.startsAt) / 1000;
-  const left = Math.max(0, Math.min(total, (timer.deadline - Math.max(serverNow, timer.startsAt)) / 1000));
-  return { left, total };
-}
-
-export function seatName(room: RoomSnapshot, seat: Seat): string {
-  const o = room.seats[seat]?.occupant;
-  if (!o || o.kind === 'empty') return '—';
-  return o.kind === 'bot' ? o.name : o.displayName;
-}
+export { secondsLeft, seatName, useClockOffset, useNow } from '@l400/client/ui';
 
 const BADGE_POS: Record<string, string> = {
   bottom: 'left-2 bottom-[31%] sm:bottom-[36%]',
@@ -284,8 +263,4 @@ export function SpectatorRequests({ room, onDecide }: { room: RoomSnapshot; onDe
       ))}
     </div>
   );
-}
-
-export function useClockOffset(): number {
-  return useApp((s) => s.clockOffset);
 }

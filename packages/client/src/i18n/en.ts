@@ -358,6 +358,16 @@ export const en = {
       editHint: 'Change your username and picture on your profile.',
     },
   },
+  /** Phone apps only (D46, D48). */
+  phone: {
+    server: 'Game server',
+    serverHint: 'Test builds only: the address of the computer running the game server.',
+    serverPlaceholder: '192.168.1.5:8080',
+    serverSave: 'Use this server',
+    serverInvalid: 'That is not a server address',
+    serverChanged: 'Server changed — enter your name again',
+    restartForLanguage: 'The app restarts to switch the language.',
+  },
   errors: {
     generic: 'Something went wrong',
     ROOM_NOT_FOUND: 'Room not found',

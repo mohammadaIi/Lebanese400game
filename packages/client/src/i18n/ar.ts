@@ -361,6 +361,15 @@ export const ar: Strings = {
       editHint: 'غيّر اسم المستخدم والصورة من ملفك الشخصي.',
     },
   },
+  phone: {
+    server: 'خادم اللعبة',
+    serverHint: 'لنسخ التجربة فقط: عنوان الكمبيوتر الذي يشغّل خادم اللعبة.',
+    serverPlaceholder: '192.168.1.5:8080',
+    serverSave: 'استخدم هذا الخادم',
+    serverInvalid: 'هذا ليس عنوان خادم',
+    serverChanged: 'تغيّر الخادم — أدخل اسمك من جديد',
+    restartForLanguage: 'يُعاد تشغيل التطبيق لتغيير اللغة.',
+  },
   errors: {
     generic: 'صار في خطأ',
     ROOM_NOT_FOUND: 'الغرفة غير موجودة',

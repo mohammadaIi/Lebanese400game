@@ -6,8 +6,8 @@
 import { type Achievement, ACHIEVEMENTS, type AchievementsView, progressOf } from '@l400/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useApp } from '../net/store';
-import { badgeGoal, badgeName, badgeTitle, type BadgeTier, starsOf, tierOf } from './badges';
+import { useApp } from '@l400/client/net';
+import { badgeGoal, badgeName, type BadgeTier, badgeTitle, starsOf, tierOf } from '@l400/client/ui';
 import { Modal } from './ui';
 
 /** Ring and glow per tier. */

@@ -5,11 +5,22 @@ import './styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
+import { configureClient } from '@l400/client/config';
+import { detectLang, initI18n, type Lang } from '@l400/client/i18n';
+import { client, hydrate, useApp } from '@l400/client/net';
 import { App } from './App';
 import { sound } from './audio/SoundEngine';
-import { detectLang, initI18n } from './i18n';
-import { client } from './net/client';
-import { hydrate, useApp } from './net/store';
+import { E2E } from './flags';
+
+configureClient({
+  serverUrl: (import.meta.env.VITE_SERVER_URL as string | undefined) ?? `${location.protocol}//${location.hostname}:8080`,
+  testHooks: E2E,
+  // Arabic is right-to-left; numbers stay Western (Lebanese usage).
+  onLangApplied: (lang: Lang) => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  },
+});
 
 hydrate(detectLang());
 initI18n(useApp.getState().settings.lang);

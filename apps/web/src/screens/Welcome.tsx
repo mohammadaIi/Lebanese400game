@@ -5,8 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { SettingsButton } from '../App';
 import { errorText } from '../hud/ui';
 import { AuthProblem, accountsEnabled, rememberReturn, sendPasswordReset, signInWithEmail, signInWithProvider, signUpWithEmail, takeReturn } from '../net/auth';
-import { client, RequestError } from '../net/client';
-import { toast } from '../net/store';
+import { client, RequestError, toast } from '@l400/client/net';
 
 export function Logo({ size = 120 }: { size?: number }) {
   return (

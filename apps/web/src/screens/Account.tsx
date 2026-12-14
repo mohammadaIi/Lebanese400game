@@ -8,10 +8,8 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { SettingsButton } from '../App';
 import { errorText } from '../hud/ui';
-import { api } from '../net/api';
+import { api, RequestError, toast, useApp } from '@l400/client/net';
 import { AuthProblem, finishSignIn, setNewPassword, supabase, takeReturn } from '../net/auth';
-import { RequestError } from '../net/client';
-import { toast, useApp } from '../net/store';
 import { Logo } from './Welcome';
 
 /** First sign-in: the public name that is also the player ID (D31). */

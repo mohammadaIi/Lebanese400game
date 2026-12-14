@@ -1,16 +1,10 @@
 /**
- * Procedural textures for the café terrace (D18) — painted in code, no image files.
+ * Procedural art for the café terrace (D18), painted in code: the web paints it
+ * at start-up and the phone apps ship the same pictures baked (D45).
  */
-import * as THREE from 'three';
 
-function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d');
-  if (!ctx) throw new Error('2D canvas unavailable');
-  return [c, ctx];
-}
+/** Something to paint on: a 2D canvas context (browser canvas or a baking page). */
+type Ctx = CanvasRenderingContext2D;
 
 function rand(seed: number): () => number {
   let s = seed >>> 0;
@@ -20,20 +14,8 @@ function rand(seed: number): () => number {
   };
 }
 
-function toTexture(c: HTMLCanvasElement, repeat = 1): THREE.CanvasTexture {
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  if (repeat !== 1) {
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(repeat, repeat);
-  }
-  return t;
-}
-
 /** Warm walnut planks with grain. */
-export function woodTexture(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(1024, 1024);
+function paintWood(ctx: Ctx): void {
   const r = rand(7);
   const planks = 6;
   for (let p = 0; p < planks; p++) {
@@ -52,12 +34,10 @@ export function woodTexture(): THREE.CanvasTexture {
     ctx.fillStyle = 'rgba(25,12,5,0.55)';
     ctx.fillRect(0, y0, 1024, 3);
   }
-  return toTexture(c);
 }
 
 /** Woven café table mat with a Levantine eight-point-star pattern (muted so cards pop). */
-export function matTexture(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(1024, 1024);
+function paintMat(ctx: Ctx): void {
   ctx.fillStyle = '#7a2b25';
   ctx.fillRect(0, 0, 1024, 1024);
   const r = rand(3);
@@ -97,12 +77,10 @@ export function matTexture(): THREE.CanvasTexture {
     ctx.arc(512, 512, 512 - inset, 0, Math.PI * 2);
     ctx.stroke();
   }
-  return toTexture(c);
 }
 
 /** Classic Lebanese cement floor tile (repeats). */
-export function tileTexture(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(256, 256);
+function paintTiles(ctx: Ctx): void {
   ctx.fillStyle = '#d9cbb0';
   ctx.fillRect(0, 0, 256, 256);
   ctx.translate(128, 128);
@@ -132,12 +110,10 @@ export function tileTexture(): THREE.CanvasTexture {
   ctx.strokeStyle = 'rgba(40,30,20,0.35)';
   ctx.lineWidth = 3;
   ctx.strokeRect(-128, -128, 256, 256);
-  return toTexture(c, 10);
 }
 
 /** Beirut by night, seen from above: streets and windows glowing. */
-export function cityTexture(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(2048, 2048);
+function paintCity(ctx: Ctx): void {
   const g = ctx.createLinearGradient(0, 0, 0, 2048);
   g.addColorStop(0, '#120c22');
   g.addColorStop(1, '#0b0a14');
@@ -173,8 +149,16 @@ export function cityTexture(): THREE.CanvasTexture {
     }
     ctx.stroke();
   }
-  const t = toTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(3, 3);
-  return t;
 }
+
+export type TerraceName = 'wood' | 'mat' | 'tiles' | 'city';
+
+/** Each terrace picture: its square size in pixels, how often it repeats on its surface, and how to paint it. */
+export const TERRACE_ART: Readonly<Record<TerraceName, { size: number; repeat: number; paint: (ctx: Ctx) => void }>> = {
+  wood: { size: 1024, repeat: 1, paint: paintWood },
+  mat: { size: 1024, repeat: 1, paint: paintMat },
+  tiles: { size: 256, repeat: 10, paint: paintTiles },
+  city: { size: 2048, repeat: 3, paint: paintCity },
+};
+
+export const TERRACE_NAMES = Object.keys(TERRACE_ART) as TerraceName[];

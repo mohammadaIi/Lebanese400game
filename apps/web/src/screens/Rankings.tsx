@@ -12,11 +12,8 @@ import { SettingsButton } from '../App';
 import { OpenSettingsButton } from '../hud/settings';
 import { Bell } from '../hud/social';
 import { Avatar } from '../hud/ui';
-import { useAccountSettings } from '../net/accountSettings';
-import { api } from '../net/api';
+import { api, client, isGuest, useAccountSettings, useApp } from '@l400/client/net';
 import { accountsEnabled } from '../net/auth';
-import { client } from '../net/client';
-import { isGuest, useApp } from '../net/store';
 
 const MEDAL = ['🥇', '🥈', '🥉'];
 

@@ -5,9 +5,7 @@
  * Without them, accounts are hidden and players play as guests (as before).
  */
 import { type AuthError, createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { api, applySession } from './api';
-import { client, RequestError } from './client';
-import { setSession, useApp } from './store';
+import { api, applySession, client, RequestError, setSession, useApp } from '@l400/client/net';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;

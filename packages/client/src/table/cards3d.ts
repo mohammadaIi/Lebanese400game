@@ -1,28 +1,19 @@
 import { type CardId, DECK } from '@l400/engine';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ATLAS, BACK_INDEX, cellOf, paintAtlas } from './cardArt';
+import { ATLAS, BACK_INDEX, cellOf } from './cardArt';
+import { loadCardAtlas } from './textureSource';
 
 /** Card size in world units (UNO-like proportions) with real thickness. */
 export const CARD = { w: 0.64, h: 1.0, t: 0.012, r: 0.07 } as const;
 
 const INDEX_OF = new Map<CardId, number>(DECK.map((c, i) => [c.cardId, i]));
 
-let atlas: THREE.CanvasTexture | null = null;
-let atlasPromise: Promise<THREE.CanvasTexture> | null = null;
+let atlasPromise: Promise<THREE.Texture> | null = null;
 
-export function loadAtlas(): Promise<THREE.CanvasTexture> {
-  if (atlas) return Promise.resolve(atlas);
-  atlasPromise ??= (async () => {
-    const canvas = document.createElement('canvas');
-    await paintAtlas(canvas);
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    atlas = tex;
-    return tex;
-  })();
+/** All card faces and the back in one picture: painted on the web, baked in the phone apps. */
+export function loadAtlas(): Promise<THREE.Texture> {
+  atlasPromise ??= loadCardAtlas();
   return atlasPromise;
 }
 

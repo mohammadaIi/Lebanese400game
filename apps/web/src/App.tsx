@@ -4,7 +4,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { NotePopups } from './hud/social';
 import { SettingsModal } from './hud/settings';
 import { ConnectionBanner, Toasts } from './hud/ui';
-import { isGuest, useApp } from './net/store';
+import { isGuest, useApp } from '@l400/client/net';
 import { AuthCallback, ChooseUsername, ResetPassword } from './screens/Account';
 import { Dashboard } from './screens/Dashboard';
 import { Friends } from './screens/Friends';

@@ -5,9 +5,11 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { SettingsButton } from '../App';
 import { InviteFriendsButton } from '../hud/social';
-import { Avatar, botAvatar, errorText, Modal } from '../hud/ui';
-import { client, RequestError } from '../net/client';
-import { toast } from '../net/store';
+import { Avatar, botAvatar, Modal } from '../hud/ui';
+import { client, toast } from '@l400/client/net';
+import { useAct } from '@l400/client/ui';
+
+export { useAct } from '@l400/client/ui';
 
 const POS_CLASS: Record<string, string> = {
   bottom: 'col-start-2 row-start-3',
@@ -15,18 +17,6 @@ const POS_CLASS: Record<string, string> = {
   top: 'col-start-2 row-start-1',
   right: 'col-start-3 row-start-2',
 };
-
-export function useAct() {
-  const { t } = useTranslation();
-  return async (event: string, payload: unknown = {}) => {
-    try {
-      return await client.request(event, payload);
-    } catch (err) {
-      toast(errorText(t, err instanceof RequestError ? err.error.code : undefined, err instanceof Error ? err.message : undefined), 'error');
-      return undefined;
-    }
-  };
-}
 
 export function ShareInvite({ room }: { room: RoomSnapshot }) {
   const { t } = useTranslation();

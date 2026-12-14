@@ -1,0 +1,47 @@
+{
+  "name": "@l400/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Lebanese 400 client core shared by the web app and the phone apps: server connection, app state, game animation driver, texts and the 3D table.",
+  "exports": {
+    "./config": "./src/config.ts",
+    "./theme": "./src/theme.ts",
+    "./game": "./src/game/index.ts",
+    "./net": "./src/net/index.ts",
+    "./i18n": "./src/i18n/index.ts",
+    "./table": "./src/table/index.ts",
+    "./ui": "./src/ui/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@l400/engine": "workspace:*",
+    "@l400/shared": "workspace:*",
+    "socket.io-client": "^4.8.4"
+  },
+  "peerDependencies": {
+    "@react-three/fiber": "^9.8.2",
+    "i18next": "^27.2.10",
+    "react": ">=19.3.0 <19.4",
+    "react-i18next": "^18.0.3",
+    "three": "^0.187.0",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@react-three/fiber": "^9.8.2",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/three": "^0.187.0",
+    "i18next": "^27.2.10",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-i18next": "^18.0.3",
+    "three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "zustand": "^5.1.0"
+  }
+}

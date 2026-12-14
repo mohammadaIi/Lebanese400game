@@ -7,7 +7,7 @@ import { getSticker, STICKER_COOLDOWN_MS, STICKERS, type StickerId } from '@l400
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { sound } from '../audio/SoundEngine';
-import { useApp } from '../net/store';
+import { useApp } from '@l400/client/net';
 
 /**
  * Beside each seat badge, never on another player's badge (physical sides, also in Arabic):

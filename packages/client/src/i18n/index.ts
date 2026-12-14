@@ -1,19 +1,15 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
+import { clientConfig } from '../config';
 import { ar } from './ar';
 import { en } from './en';
 
 export type Lang = 'en' | 'ar';
 
-export function detectLang(): Lang {
-  const nav = typeof navigator !== 'undefined' ? navigator.language : 'en';
-  return nav.toLowerCase().startsWith('ar') ? 'ar' : 'en';
-}
-
-/** Arabic is right-to-left; numbers stay Western (Lebanese usage). */
-export function applyDocumentLang(lang: Lang): void {
-  document.documentElement.lang = lang;
-  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+/** Arabic devices start in Arabic, all others in English. `locale` defaults to the browser's language. */
+export function detectLang(locale?: string): Lang {
+  const tag = locale ?? (typeof navigator !== 'undefined' ? navigator.language : undefined) ?? 'en';
+  return tag.toLowerCase().startsWith('ar') ? 'ar' : 'en';
 }
 
 export function initI18n(lang: Lang): typeof i18n {
@@ -24,11 +20,12 @@ export function initI18n(lang: Lang): typeof i18n {
     interpolation: { escapeValue: false },
     returnNull: false,
   });
-  applyDocumentLang(lang);
+  clientConfig().onLangApplied(lang);
   return i18n;
 }
 
+/** Arabic is right-to-left; numbers stay Western (Lebanese usage). Each app applies the direction (D46). */
 export async function setLang(lang: Lang): Promise<void> {
   await i18n.changeLanguage(lang);
-  applyDocumentLang(lang);
+  clientConfig().onLangApplied(lang);
 }

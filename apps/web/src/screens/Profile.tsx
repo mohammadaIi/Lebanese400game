@@ -13,11 +13,8 @@ import { LevelBar, MatchRow, RanksStrip, StatTiles } from '../hud/profileParts';
 import { OpenSettingsButton } from '../hud/settings';
 import { Bell, FriendButton } from '../hud/social';
 import { Avatar, errorText, Modal } from '../hud/ui';
-import { useAccountSettings } from '../net/accountSettings';
-import { api } from '../net/api';
-import { RequestError } from '../net/client';
+import { api, isGuest, RequestError, toast, useAccountSettings, useApp } from '@l400/client/net';
 import { squarePhoto } from '../net/photo';
-import { isGuest, toast, useApp } from '../net/store';
 import { ChooseUsername } from './Account';
 
 export function Profile({ own = false }: { own?: boolean }) {

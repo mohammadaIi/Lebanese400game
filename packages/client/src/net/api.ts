@@ -3,7 +3,8 @@
  * The game session token goes in `Authorization`; the server decides who you are.
  */
 import type { AccountSettings, Leaderboard, MatchSummary, Me, PublicProfile, RankPeriod, RankScope, SessionResponse, SettingsPatch } from '@l400/shared';
-import { client, RequestError, SERVER_URL } from './client';
+import { serverUrl } from '../config';
+import { client, RequestError } from './client';
 import { setSession, useApp } from './store';
 
 /** A request to the game server with my session; failures become `RequestError`s with the server's error code. */
@@ -15,7 +16,7 @@ export async function call<T>(path: string, init: { method?: string; json?: unkn
   if (init.body) headers['content-type'] = init.body.type;
   let res: Response;
   try {
-    res = await fetch(`${SERVER_URL}${path}`, {
+    res = await fetch(`${serverUrl()}${path}`, {
       method: init.method ?? 'GET',
       headers,
       body: init.json !== undefined ? JSON.stringify(init.json) : init.body,
@@ -70,5 +71,5 @@ export const api = {
 
 /** Where a player's photo is served (versioned, so browsers may cache it forever). */
 export function photoUrl(userId: string, version: number): string {
-  return `${SERVER_URL}/photos/${userId}?v=${version}`;
+  return `${serverUrl()}/photos/${userId}?v=${version}`;
 }

@@ -8,13 +8,9 @@ import { GUEST_NOTIFY_SWITCHES, NOTIFY_SWITCHES, type NotifySwitch, PRIVACY_SWIT
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { setLang } from '../i18n';
-import { accountSettings, useAccountSettings } from '../net/accountSettings';
-import { api } from '../net/api';
+import { setLang } from '@l400/client/i18n';
+import { accountSettings, api, hasFriends, isGuest, type Quality, RequestError, toast, updateSettings, useAccountSettings, useApp } from '@l400/client/net';
 import { AuthProblem, accountsEnabled, sendPasswordReset, signInInfo, signOut } from '../net/auth';
-import { RequestError } from '../net/client';
-import { hasFriends } from '../net/social';
-import { isGuest, type Quality, toast, updateSettings, useApp } from '../net/store';
 import { Avatar, errorText, isolate, Modal, Toggle } from './ui';
 
 export const SETTINGS_TABS = ['general', 'notify', 'privacy', 'account'] as const;

@@ -10,9 +10,7 @@ import { SettingsButton } from '../App';
 import { Bell, FriendRow, RemoveFriendDialog, useBusy } from '../hud/social';
 import { ltr } from '../hud/ui';
 import { accountsEnabled } from '../net/auth';
-import { client } from '../net/client';
-import { relationOf, social, useSocial } from '../net/social';
-import { isGuest, toast, useApp } from '../net/store';
+import { client, isGuest, relationOf, social, toast, useApp, useSocial } from '@l400/client/net';
 
 const TABS = ['friends', 'requests', 'find'] as const;
 type Tab = (typeof TABS)[number];

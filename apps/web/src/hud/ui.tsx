@@ -1,9 +1,10 @@
-import { type AvatarPreset, avatarSvg, botPreset, parseAvatar } from '@l400/shared';
+import { type AvatarPreset, avatarSvg, parseAvatar } from '@l400/shared';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { photoUrl } from '../net/api';
-import { useApp } from '../net/store';
-import { UNO_COLORS } from '../table/cardArt';
+import { photoUrl, useApp } from '@l400/client/net';
+import { UNO_COLORS } from '@l400/client/table';
+
+export { botAvatar, errorText, isolate, ltr } from '@l400/client/ui';
 
 export function Modal({ title, children, onClose, testId }: { title: string; children: ReactNode; onClose?: () => void; testId?: string }) {
   return (
@@ -101,15 +102,6 @@ export function LegendModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function errorText(t: (k: string) => string, code: string | undefined, fallback?: string): string {
-  if (code) {
-    const k = `errors.${code}`;
-    const v = t(k);
-    if (v !== k) return v;
-  }
-  return fallback ?? t('errors.generic');
-}
-
 const presetCache = new Map<string, string>();
 function presetUrl(p: AvatarPreset): string {
   let url = presetCache.get(p);
@@ -118,11 +110,6 @@ function presetUrl(p: AvatarPreset): string {
     presetCache.set(p, url);
   }
   return url;
-}
-
-/** Bots get a fixed character of their own (by name), so the table looks alive. */
-export function botAvatar(name: string): string {
-  return `preset:${botPreset(name)}`;
 }
 
 /**
@@ -148,14 +135,4 @@ export function Avatar({ name, team, size = 44, avatar, userId }: { name: string
       {initials}
     </div>
   );
-}
-
-/** Keeps a name as typed inside a sentence of the other direction (e.g. «محمد_400» in English text). */
-export function isolate(name: string): string {
-  return `\u2068${name}\u2069`;
-}
-
-/** Keeps numbers like \u00ab25 / 100\u00bb or \u00ab+35\u00bb in left-to-right order inside Arabic text (otherwise \u00ab25 / 100\u00bb shows as \u00ab100 / 25\u00bb). */
-export function ltr(text: string): string {
-  return `\u2066${text}\u2069`;
 }

@@ -7,34 +7,11 @@ import { achievementById, type AppNotification, type Friend, type PresenceStatus
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
-import { client, RequestError } from '../net/client';
-import { relationOf, social, useSocial } from '../net/social';
-import { isGuest, toast, useApp } from '../net/store';
-import { badgeName } from './badges';
+import { client, isGuest, relationOf, RequestError, social, toast, useApp, useSocial } from '@l400/client/net';
+import { badgeName, useBusy } from '@l400/client/ui';
 import { Avatar, errorText, isolate, ltr, Modal } from './ui';
 
-function failed(t: (k: string) => string, err: unknown): void {
-  toast(errorText(t, err instanceof RequestError ? err.error.code : undefined), 'error');
-}
-
-/** Run an action with a busy flag; errors become a toast. */
-export function useBusy(): [boolean, (fn: () => Promise<unknown>) => Promise<void>] {
-  const { t } = useTranslation();
-  const [busy, setBusy] = useState(false);
-  return [
-    busy,
-    async (fn) => {
-      setBusy(true);
-      try {
-        await fn();
-      } catch (err) {
-        failed(t, err);
-      } finally {
-        setBusy(false);
-      }
-    },
-  ];
-}
+export { useBusy };
 
 const DOT: Record<PresenceStatus, string> = {
   playing: 'bg-uno-red',

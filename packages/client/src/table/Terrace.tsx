@@ -2,12 +2,13 @@
  * D18 — Lebanese café terrace at dusk: a rooftop in Beirut.
  * Round wooden table with a woven mat, cement-tile floor, bistro chairs, potted
  * plants, a railing with string lights, and the city glowing below.
- * Everything is simple geometry + code-painted textures (original, light).
+ * Everything is simple geometry + code-painted textures (original, light;
+ * baked into images for the phone apps, D45).
  */
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { TABLE_RADIUS } from './layout';
-import { cityTexture, matTexture, tileTexture, woodTexture } from './textures';
+import { useTerraceTextures } from './textureSource';
 
 const FLOOR_Y = -3.0;
 const RAIL_Z = -8.2;
@@ -98,7 +99,8 @@ function StringLights() {
 }
 
 export function Terrace({ shadows }: { shadows: boolean }) {
-  const tex = useMemo(() => ({ wood: woodTexture(), mat: matTexture(), tile: tileTexture(), city: cityTexture() }), []);
+  const tex = useTerraceTextures();
+  if (!tex) return <color attach="background" args={['#1a1230']} />; // the phone apps load the pictures first
   return (
     <group>
       <color attach="background" args={['#1a1230']} />
@@ -136,7 +138,7 @@ export function Terrace({ shadows }: { shadows: boolean }) {
       {/* terrace floor */}
       <mesh position={[0, FLOOR_Y, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[40, 2 * Math.abs(RAIL_Z)]} />
-        <meshStandardMaterial map={tex.tile} roughness={0.9} />
+        <meshStandardMaterial map={tex.tiles} roughness={0.9} />
       </mesh>
       {/* railing */}
       <mesh position={[0, FLOOR_Y + 1.15, RAIL_Z]}>

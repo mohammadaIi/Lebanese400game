@@ -1,127 +1,36 @@
-import { type CardId, getCard, type Seat } from '@l400/engine';
+import type { Seat } from '@l400/engine';
+import { type GameDriver, useGameController } from '@l400/client/game';
+import { useApp } from '@l400/client/net';
+import { TableCanvas } from '@l400/client/table';
 import type { RoomSnapshot } from '@l400/shared';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { SettingsButton } from '../App';
 import { sound } from '../audio/SoundEngine';
-import type { GameDriver } from '../game/driver';
-import { BiddingPanel, MatchEnd, RoundOverlay, ScoreboardModal, SeatBadge, SpectatorRequests, secondsLeft, seatName, TieDecision, useClockOffset, useNow } from '../hud/hud';
+import { BiddingPanel, MatchEnd, RoundOverlay, ScoreboardModal, SeatBadge, SpectatorRequests, TieDecision } from '../hud/hud';
 import { InviteFriendsButton } from '../hud/social';
 import { StickerLayer, StickerTray } from '../hud/stickers';
-import { errorText, LegendModal, Modal } from '../hud/ui';
-import { client, RequestError } from '../net/client';
-import { toast, useApp } from '../net/store';
-import { TableCanvas } from '../table/TableCanvas';
-import { useAct } from './Lobby';
+import { LegendModal, Modal } from '../hud/ui';
 
 export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameDriver }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const nav = useNavigate();
-  const act = useAct();
-  const display = useSyncExternalStore(driver.subscribe, driver.getState);
-  const game = useApp((s) => s.game);
   const quality = useApp((s) => s.settings.quality);
-  const offset = useClockOffset();
-  const now = useNow();
-  const [selected, setSelected] = useState<CardId | null>(null);
-  const [pending, setPending] = useState(false);
   const [modal, setModal] = useState<'scores' | 'legend' | 'leave' | 'restart' | null>(null);
-  const [restarting, setRestarting] = useState(false);
-  const mySeat = display.viewerSeat;
-  const spectator = room.you.role === 'spectator';
-  const delaySec = Math.round((room.spectatorDelayMs ?? 0) / 1000);
-  const idle = !display.busy;
+  const g = useGameController(room, driver, { playSound: (cue) => sound.play(cue) });
+  const { display, game, left, timerFraction, mySeat, spectator, delaySec, idle, myTurn, canBid, canDeal, playable, selected, turnName, selectedName, otherActive, canRestart, restarting } = g;
+  const [teamA, teamB] = g.teamScores;
 
-  const timer = game?.timer ?? null;
-  const left = secondsLeft(timer, now, offset);
-  const timerFraction = left ? left.left / Math.max(1, left.total) : null;
-  const myTurn = mySeat !== null && display.turn === mySeat && idle;
-  const canPlay = myTurn && display.phase === 'playing' && !pending;
-  const canBid = myTurn && display.phase === 'bidding' && !pending;
-  const canDeal = mySeat !== null && display.phase === 'dealing' && display.dealer === mySeat && idle && !pending;
-  const playable = useMemo(() => (canPlay && game ? new Set(game.view.legalCards) : null), [canPlay, game]);
-
-  // countdown ticks in the last 5 seconds of my turn
-  const lastTick = useRef<number | null>(null);
-  useEffect(() => {
-    if (!left || !(myTurn || canDeal)) {
-      lastTick.current = null;
-      return;
-    }
-    const s = Math.ceil(left.left);
-    if (s <= 5 && s > 0 && s !== lastTick.current) {
-      lastTick.current = s;
-      sound.play('tick');
-    }
-  }, [left, myTurn, canDeal]);
-
-  useEffect(() => {
-    if (!canPlay) setSelected(null);
-  }, [canPlay]);
-
-  async function send(action: Parameters<typeof client.act>[0]) {
-    setPending(true);
-    try {
-      await client.act(action);
-    } catch (err) {
-      const code = err instanceof RequestError ? err.error.code : undefined;
-      if (code !== 'STALE_SEQ') toast(errorText(t, code), 'error');
-    } finally {
-      setPending(false);
-    }
-  }
-
-  function play(id: CardId) {
-    setSelected(null);
-    void send({ type: 'play', cardId: id });
-  }
-
-  /** Swipe to play (owner, 2026-12-01): same checks as a tap; true when the move was sent. */
-  function onCardSwipe(id: CardId): boolean {
-    if (!playable) return false; // not my turn — the card slides back
-    if (!playable.has(id)) {
-      toast(t('errors.MUST_FOLLOW_SUIT'));
-      return false;
-    }
-    play(id);
-    return true;
-  }
-
-  function onCardTap(id: CardId) {
-    if (!playable) return;
-    if (!playable.has(id)) {
-      toast(t('errors.MUST_FOLLOW_SUIT'));
-      return;
-    }
-    if (selected === id) play(id);
-    else {
-      setSelected(id);
-      sound.play('click');
-    }
-  }
-
-  const otherActive = room.seats.filter((s) => s.occupant.kind === 'human' && !s.occupant.left && s.occupant.userId !== room.you.userId);
   async function leave(newOwnerUserId?: string) {
-    if (spectator) await act('spectate:leave');
-    else await act('room:leave', newOwnerUserId ? { newOwnerUserId } : {});
-    client.resetRoom();
+    await g.leave(newOwnerUserId);
     nav('/');
   }
 
-  // D28 — only the room owner, only while the match is on (the server checks this too)
-  const canRestart = room.you.isOwner && !spectator && room.status === 'playing' && display.phase !== 'matchEnd';
   async function restart() {
-    setRestarting(true);
-    await act('game:restart');
-    setRestarting(false);
+    await g.restart();
     setModal(null);
   }
-
-  const turnName = display.turn !== null ? seatName(room, display.turn) : '';
-  const selectedName = selected ? getCard(selected).displayName[i18n.language === 'ar' ? 'ar' : 'en'] : null;
-  const teamA = (display.scores[0] ?? 0) + (display.scores[2] ?? 0);
-  const teamB = (display.scores[1] ?? 0) + (display.scores[3] ?? 0);
 
   return (
     <main className="fixed inset-0 overflow-hidden select-none" data-testid="game" data-phase={display.phase} data-seq={display.seq} data-busy={display.busy ? '1' : '0'} data-myturn={myTurn ? '1' : '0'} data-playable={playable ? [...playable].join(',') : ''} data-candeal={canDeal ? '1' : '0'}>
@@ -132,9 +41,9 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
           selected={selected}
           playable={playable}
           canDeal={canDeal}
-          onCardTap={onCardTap}
-          onCardSwipe={onCardSwipe}
-          onDeckTap={() => void send({ type: 'deal' })}
+          onCardTap={g.onCardTap}
+          onCardSwipe={g.onCardSwipe}
+          onDeckTap={g.deal}
         />
       </div>
 
@@ -191,10 +100,10 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
             {t(display.banner.key, display.banner.params ?? {})}
           </div>
         )}
-        {display.trickWinner !== null && <div className="pop rounded-full bg-gold px-4 py-1 font-black text-black">{t('game.trickTo', { name: seatName(room, display.trickWinner) })}</div>}
+        {display.trickWinner !== null && <div className="pop rounded-full bg-gold px-4 py-1 font-black text-black">{t('game.trickTo', { name: g.nameOf(display.trickWinner) })}</div>}
         {display.phase === 'dealing' && !display.dealing && (
           <div className="rounded-full bg-black/60 px-4 py-1 font-bold" data-testid="deal-hint">
-            {canDeal ? `👆 ${t('game.tapDeck')}` : t('game.dealing', { name: seatName(room, display.dealer) })}
+            {canDeal ? `👆 ${t('game.tapDeck')}` : t('game.dealing', { name: g.nameOf(display.dealer) })}
           </div>
         )}
       </div>
@@ -211,24 +120,24 @@ export function GameScreen({ room, driver }: { room: RoomSnapshot; driver: GameD
       )}
 
       <StickerLayer perspective={display.perspective} />
-      {!spectator && mySeat !== null && <StickerTray onSend={(id) => act('game:sticker', { stickerId: id })} />}
+      {!spectator && mySeat !== null && <StickerTray onSend={g.sendSticker} />}
 
-      {canBid && <BiddingPanel display={display} onBid={(n) => void send({ type: 'bid', amount: n })} />}
+      {canBid && <BiddingPanel display={display} onBid={g.bid} />}
       {display.roundOverlay && <RoundOverlay room={room} round={display.roundOverlay} />}
       {display.phase === 'awaitingTieDecision' && idle && (
-        <TieDecision isOwner={room.you.isOwner} seconds={left?.left ?? null} onDecide={(d) => void send({ type: 'decideTie', decision: d })} />
+        <TieDecision isOwner={room.you.isOwner} seconds={left?.left ?? null} onDecide={g.decideTie} />
       )}
       {display.phase === 'matchEnd' && idle && (
         <MatchEnd
           room={room}
           display={display}
           onHome={() => {
-            client.resetRoom();
+            g.resetRoom();
             nav('/');
           }}
         />
       )}
-      <SpectatorRequests room={room} onDecide={(userId, approve) => void act('spectate:decide', { userId, approve })} />
+      <SpectatorRequests room={room} onDecide={g.decideSpectator} />
 
       {modal === 'scores' && <ScoreboardModal room={room} display={display} onClose={() => setModal(null)} />}
       {modal === 'legend' && <LegendModal onClose={() => setModal(null)} />}
