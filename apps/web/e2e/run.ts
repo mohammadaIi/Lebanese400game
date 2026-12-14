@@ -354,6 +354,14 @@ async function check(name: string, fn: () => Promise<string>): Promise<void> {
 async function main(): Promise<void> {
   await boot();
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
+  if (process.env.E2E_DEBUG) {
+    // E2E_DEBUG: every 30 s, the pages still open (a page left open keeps drawing its 3D table)
+    setInterval(() => {
+      const pages = browser.contexts().flatMap((c: { pages: () => Page[] }) => c.pages());
+      const where = pages.map((p: Page) => (p.url() as string).replace(/^https?:\/\/[^/]+/, '').split('?')[0]);
+      console.log(`${new Date().toISOString().slice(11, 23)} open: ${browser.contexts().length} contexts, ${pages.length} pages ${where.join(' ')}`);
+    }, 30_000).unref();
+  }
   try {
     // Screenshots for the owner
     await check('screenshots: lobby, desktop table, spectator, Arabic phone', async () => {
