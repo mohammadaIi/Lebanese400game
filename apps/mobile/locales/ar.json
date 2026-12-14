@@ -1,3 +1,4 @@
 {
-  "CFBundleDisplayName": "٤٠٠ اللبنانية"
+  "ios": { "CFBundleDisplayName": "٤٠٠ اللبنانية" },
+  "android": { "app_name": "٤٠٠ اللبنانية" }
 }

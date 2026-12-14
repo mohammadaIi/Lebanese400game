@@ -1,3 +1,4 @@
 {
-  "CFBundleDisplayName": "Lebanese 400"
+  "ios": { "CFBundleDisplayName": "Lebanese 400" },
+  "android": { "app_name": "Lebanese 400" }
 }
