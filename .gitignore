@@ -12,3 +12,5 @@ coverage/
 
 # end-to-end output
 apps/web/e2e-output/
+# the phone app's browser build, made by the end-to-end run
+apps/mobile/dist-e2e/

@@ -1,0 +1,61 @@
+/**
+ * The app's frame: start-up (storage, server, language, sounds), the Cairo
+ * font, screens, toasts and the connection banner. Phones play upright,
+ * tablets turn freely; coming back to the app reconnects at once (D47).
+ */
+import '../src/boot';
+import { Cairo_400Regular, Cairo_700Bold, Cairo_900Black, useFonts } from '@expo-google-fonts/cairo';
+import { client } from '@l400/client/net';
+import { Stack } from 'expo-router';
+import * as ScreenOrientation from 'expo-screen-orientation';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { AppState, Dimensions, Platform } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { sound } from '../src/sound';
+import { ConnectionBanner, Toasts } from '../src/ui/kit';
+import { colors } from '../src/ui/theme';
+
+void SplashScreen.preventAutoHideAsync().catch(() => {});
+
+/** Invite links opened from outside still have home underneath. */
+export const unstable_settings = { initialRouteName: 'index' };
+
+/** In the browser build the cards are painted with "Cairo" (as on the web), so that name is loaded too. */
+const FONTS = { Cairo_400Regular, Cairo_700Bold, Cairo_900Black, ...(Platform.OS === 'web' ? { Cairo: Cairo_900Black } : {}) };
+
+function usePhoneBehaviour(): void {
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const { width, height } = Dimensions.get('screen');
+    if (Math.min(width, height) < 600) void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+  }, []);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      const active = state === 'active';
+      sound.setForeground(active);
+      if (active) client.wake();
+    });
+    return () => sub.remove();
+  }, []);
+}
+
+export default function RootLayout() {
+  const [loaded, error] = useFonts(FONTS);
+  usePhoneBehaviour();
+  useEffect(() => {
+    if (loaded || error) void SplashScreen.hideAsync().catch(() => {});
+  }, [loaded, error]);
+  if (!loaded && !error) return null;
+  return (
+    <SafeAreaProvider style={{ backgroundColor: colors['night-900'] }}>
+      <StatusBar style="light" />
+      <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: colors['night-900'] } }}>
+        <Stack.Screen name="room/[code]" options={{ gestureEnabled: false }} />
+      </Stack>
+      <Toasts />
+      <ConnectionBanner />
+    </SafeAreaProvider>
+  );
+}

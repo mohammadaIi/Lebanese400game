@@ -18,10 +18,11 @@
  *  9. Settings (D41–D43): friend requests, pop-ups, online status, invitations and rankings switched off and
  *     on, each checked from the other player's side; saved with the player and followed live on a second device.
  * Screenshots: desktop, phone (Arabic), spectator, lobby, friends, rankings, badges and settings (Arabic phone + English desktop).
- * E2E_ONLY=<text> runs only the checks whose name contains it, e.g. E2E_ONLY=rankings.
+ * E2E_ONLY=<text> runs only the checks whose name contains it, e.g. E2E_ONLY=rankings (E2E_ONLY=app: the app's checks).
  */
 import { type ChildProcess, execSync, spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -38,6 +39,15 @@ const OUT = process.env.E2E_OUT ?? path.join(WEB, 'e2e-output');
 const API = 8091;
 const PORT = 4191;
 const BASE = `http://127.0.0.1:${PORT}`;
+/** The phone app's browser build (Phase 6a), served beside the web app. */
+const MOBILE = path.resolve(WEB, '../mobile');
+const APP_DIST = path.join(MOBILE, 'dist-e2e');
+const APP_PORT = 4192;
+const APP = `http://127.0.0.1:${APP_PORT}`;
+const APP_CHECKS = {
+  match: 'app (6a): an Arabic phone app hosts a web player through the invite link; both play a whole match',
+  host: 'app (6a): the app hosts — approves a web spectator, sends a sticker, restarts the match for everyone',
+} as const;
 const procs: ChildProcess[] = [];
 const results: { name: string; ok: boolean; detail: string }[] = [];
 
@@ -56,8 +66,55 @@ async function waitHttp(url: string, ms = 60_000): Promise<void> {
   throw new Error(`timeout waiting for ${url}`);
 }
 
+/** E2E_ONLY filter (see the header). */
+const wanted = (name: string) => !process.env.E2E_ONLY || name.includes(process.env.E2E_ONLY);
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.ttf': 'font/ttf',
+  '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
+};
+
+/** A small static server for the app's browser build: files with byte ranges (media), every other path → index.html. */
+function serveApp(dir: string): Promise<Server> {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', APP);
+    let file = path.join(dir, decodeURIComponent(url.pathname));
+    if (!file.startsWith(dir) || !existsSync(file) || statSync(file).isDirectory()) file = path.join(dir, 'index.html');
+    const size = statSync(file).size;
+    const type = TYPES[path.extname(file)] ?? 'application/octet-stream';
+    const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? '');
+    if (range) {
+      const start = range[1] ? Number(range[1]) : 0;
+      const end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+      res.writeHead(206, { 'content-type': type, 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 });
+      createReadStream(file, { start, end }).pipe(res);
+      return;
+    }
+    res.writeHead(200, { 'content-type': type, 'accept-ranges': 'bytes', 'content-length': size });
+    createReadStream(file).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(APP_PORT, '127.0.0.1', () => resolve(server)));
+}
+
+let appServer: Server | null = null;
+
 async function boot(): Promise<void> {
   mkdirSync(OUT, { recursive: true });
+  if (Object.values(APP_CHECKS).some(wanted)) {
+    // the app's browser build talks to the same test server (EXPO_PUBLIC_* values are fixed at build time)
+    execSync(`npx expo export -p web --output-dir ${APP_DIST} --clear`, { cwd: MOBILE, stdio: 'ignore', env: { ...process.env, EXPO_PUBLIC_SERVER_URL: `http://127.0.0.1:${API}`, EXPO_NO_TELEMETRY: '1' } });
+    appServer = await serveApp(APP_DIST);
+  }
   // accounts (D29): the web app signs in against the test stand-in for Supabase Auth on the dev-fast server
   execSync('npx vite build', {
     cwd: WEB,
@@ -70,7 +127,7 @@ async function boot(): Promise<void> {
       stdio: 'ignore',
       detached: true,
       // TEST-ONLY shortcut: matches end at 12 points so a full match fits in a CI run (production = 41).
-      env: { ...process.env, PORT: String(API), TIMER_SCALE: '1', PAUSE_SCALE: '0.15', BOT_MIN_MS: '30', BOT_MAX_MS: '80', TARGET_SCORE: '12', SPECTATOR_DELAY_MS: '3000', CORS_ORIGINS: BASE, FAKE_AUTH: '1' },
+      env: { ...process.env, PORT: String(API), TIMER_SCALE: '1', PAUSE_SCALE: '0.15', BOT_MIN_MS: '30', BOT_MAX_MS: '80', TARGET_SCORE: '12', SPECTATOR_DELAY_MS: '3000', CORS_ORIGINS: `${BASE},${APP}`, PUBLIC_WEB_URL: BASE, FAKE_AUTH: '1' },
     }),
   );
   procs.push(spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort', '--bypass-lock'], { cwd: WEB, stdio: 'ignore', detached: true }));
@@ -79,6 +136,7 @@ async function boot(): Promise<void> {
 }
 
 function shutdown(): void {
+  appServer?.close();
   // kill the whole process group (npx → node)
   for (const p of procs) {
     try {
@@ -248,9 +306,30 @@ async function stickerCues(page: Page): Promise<string[]> {
   return page.evaluate(() => (window.__l400Audio?.log ?? []).map((l) => l.cue).filter((c) => c.startsWith('sticker:')));
 }
 
+/** The phone app (its browser build): sign in as a guest, like `login` on the web. */
+async function appLogin(page: Page, name: string, url = '/'): Promise<void> {
+  await page.goto(`${APP}${url}${url.includes('?') ? '&' : '?'}e2e=1&fast=1`);
+  await page.getByTestId('name-input').fill(name);
+  await page.getByTestId('guest-login').click();
+}
+
+/** Tricks won so far, from the app's seat badges. */
+function appTricks(page: Page): Promise<number> {
+  return page.evaluate(() => [...document.querySelectorAll('[data-testid^=badge-][data-tricks]')].reduce((n, el) => n + Number(el.getAttribute('data-tricks')), 0));
+}
+
+/** Resolves with the time a sticker bubble appears (they only show for ~3 s, so start watching when it is sent). */
+function stickerSeen(p: Page, id: string): Promise<number> {
+  const at = p.locator(`[data-sticker=${id}]`).waitFor({ state: 'attached', timeout: 20_000 }).then(() => Date.now());
+  at.catch(() => {}); // awaited by the caller
+  return at;
+}
+
+const noise = (e: string) => /GPU stall|THREE\.Clock|WebGL/.test(e);
+
 async function check(name: string, fn: () => Promise<string>): Promise<void> {
   // E2E_ONLY=<text> runs just the checks whose name contains it (handy while developing one)
-  if (process.env.E2E_ONLY && !name.includes(process.env.E2E_ONLY)) return;
+  if (!wanted(name)) return;
   const t0 = Date.now();
   try {
     const detail = await fn();
@@ -1029,6 +1108,123 @@ async function main(): Promise<void> {
       if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
       for (const p of [a, b]) await p.context().close();
       return `requests off → no search result + "not taking requests" on the profile; pop-ups off → bell 2, no pop-up; online status off → offline, then online; invitations off → B told, A's notes: ${notesA.join(', ')}; rankings off → hidden note; second device: ${JSON.stringify(privacy)}, then rankings on live; Account tab: email, method, reset link sent`;
+    });
+
+    // Phase 6a — the phone app (browser build) and the web app in the same rooms
+    await check(APP_CHECKS.match, async () => {
+      const { page: app, watch: aw } = await newPage(browser, { mobile: true, lang: 'ar', quality: 'medium' });
+      await appLogin(app, 'هاتف');
+      const code = await createRoom(app);
+      const dir = await app.evaluate(() => [document.documentElement.dir, document.documentElement.lang].join(' '));
+      if (dir !== 'rtl ar') throw new Error(`the Arabic app should be right-to-left, got "${dir}"`);
+      // the invite link the app copies is the web's /join/CODE (one server, one room)
+      await app.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: APP });
+      await app.getByTestId('copy-link').click();
+      await app.locator('[data-testid=toast]').first().waitFor({ timeout: 10_000 });
+      const invite = await app.evaluate(() => navigator.clipboard.readText());
+      if (invite !== `${BASE}/join/${code}`) throw new Error(`invite link "${invite}"`);
+
+      const { page: web, watch: ww } = await newPage(browser, { size: [900, 560] });
+      await login(web, 'Web', new URL(invite).pathname);
+      await web.getByTestId('lobby').waitFor({ timeout: 20_000 });
+      await web.getByTestId('ready').click();
+      const friendSeat = Number(
+        await app
+          .waitForFunction(() => String([0, 1, 2, 3].find((s) => document.querySelector(`[data-testid=seat-${s}]`)?.textContent?.includes('Web')) ?? ''), null, { timeout: 15_000 })
+          .then((h: Page) => h.jsonValue()),
+      );
+      await app.getByTestId('fill-bots').click();
+      await sleep(400);
+      await app.screenshot({ path: path.join(OUT, 'app-lobby-ar.png') });
+      await app.getByTestId('start').click();
+
+      let shot = false;
+      const end = Date.now() + 25 * 60_000;
+      while (Date.now() < end) {
+        const [ra, rw] = [await step(app), await step(web)];
+        if (!shot && (await gameAttr(app))?.playable) {
+          await sleep(300);
+          await app.screenshot({ path: path.join(OUT, 'app-table-ar.png') });
+          shot = true;
+        }
+        if (ra === 'end' && rw === 'end') break;
+        if (ra === 'idle' && rw === 'idle') await sleep(80);
+      }
+      const outcome = (p: Page) => p.getByTestId('match-end').getAttribute('data-outcome', { timeout: 30_000 });
+      const [mine, theirs] = [await outcome(app), await outcome(web)];
+      const partners = friendSeat === 2;
+      const expected: Record<string, string> = partners ? { win: 'win', loss: 'loss', tie: 'tie' } : { win: 'loss', loss: 'win', tie: 'tie' };
+      if (!mine || expected[mine] !== theirs) throw new Error(`app ${mine}, web ${theirs} (web player in seat ${friendSeat})`);
+      await sleep(500);
+      await app.screenshot({ path: path.join(OUT, 'app-match-end-ar.png') });
+
+      const [appAce, webAce] = [await aceCues(app), await aceCues(web)];
+      if (aw.aceEvents < 1) throw new Error('the Ace of Hearts was never played?');
+      if (appAce !== aw.aceEvents) throw new Error(`app: ${aw.aceEvents} Ace plays but ${appAce} Ace sounds`);
+      if (webAce !== ww.aceEvents) throw new Error(`web: ${ww.aceEvents} Ace plays but ${webAce} Ace sounds`);
+      const errs = [...aw.errors, ...ww.errors].filter((e) => !noise(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      for (const p of [app, web]) await p.context().close();
+      return `room ${code}: Arabic app (rtl) copied ${invite}; web player joined (seat ${friendSeat}); match over — app ${mine}, web ${theirs}; Ace of Hearts ${aw.aceEvents}× → app ${appAce} sounds, web ${webAce}`;
+    });
+
+    await check(APP_CHECKS.host, async () => {
+      const { page: app, watch: aw } = await newPage(browser, { mobile: true, lang: 'en', quality: 'low' });
+      await appLogin(app, 'Host');
+      const code = await createRoom(app);
+      const { page: web, watch: ww } = await newPage(browser, { size: [800, 500] });
+      await login(web, 'Friend', `/join/${code}`);
+      await web.getByTestId('lobby').waitFor({ timeout: 20_000 });
+      await web.getByTestId('ready').click();
+      await app.getByTestId('fill-bots').click();
+      await sleep(400);
+      await app.getByTestId('start').click();
+      await Promise.all([app, web].map((p) => p.getByTestId('sticker-button').waitFor({ timeout: 30_000 })));
+
+      // a web spectator asks to watch; the app (owner) lets them in
+      const { page: fan, watch: fw } = await newPage(browser, { size: [640, 400] });
+      await login(fan, 'Fan', `/watch/${code}`);
+      await fan.getByTestId('waiting-approval').waitFor({ timeout: 20_000 });
+      await app.locator('[data-testid^=approve-]').first().click({ timeout: 20_000 });
+      await fan.getByTestId('spectating').waitFor({ timeout: 20_000 });
+      await fan.waitForFunction(() => (window.__l400Scene?.names('card-').length ?? 0) >= 13, null, { timeout: 30_000 });
+      const faces = await fan.evaluate(() => window.__l400Scene?.names('card-').length ?? 0);
+
+      // a sticker from the app: the web player and the spectator (after the delay) see and hear it
+      await app.getByTestId('sticker-button').click();
+      await app.getByTestId('send-s2').click();
+      const sent = Date.now();
+      const [, , fanAt] = await Promise.all([stickerSeen(app, 's2'), stickerSeen(web, 's2'), stickerSeen(fan, 's2')]);
+      if (fanAt - sent < 2000) throw new Error(`the spectator got the sticker after ${fanAt - sent} ms — expected the 3 s delay`);
+      await sleep(800);
+      for (const [who, p] of [['app', app], ['web', web], ['spectator', fan]] as const) {
+        if (!(await stickerCues(p)).includes('sticker:s2')) throw new Error(`${who} never heard the sticker`);
+      }
+
+      // a trick, then the app restarts the match for everyone (D28)
+      const end = Date.now() + 4 * 60_000;
+      while (Date.now() < end && (await appTricks(app)) < 1) {
+        await step(app);
+        await step(web);
+      }
+      if ((await appTricks(app)) < 1) throw new Error('no trick was won before restarting');
+      if (await web.getByTestId('restart').count()) throw new Error('only the host may see the restart button');
+      await app.getByTestId('restart').click();
+      await app.getByTestId('confirm-restart').click();
+      for (const p of [app, web]) await p.getByTestId('banner').filter({ hasText: 'Host restarted the match' }).waitFor({ timeout: 10_000 });
+      const pill = await app.getByTestId('score-pill').evaluate((el: Element) => ['round', 'a', 'b'].map((k) => el.getAttribute(`data-${k}`)).join(' '));
+      if (pill !== '1 0 0') throw new Error(`app: expected round 1, 0:0 — got ${pill}`);
+      if ((await appTricks(app)) !== 0) throw new Error('app: tricks should be back to 0');
+      const webScore = await web.locator('header').textContent();
+      if (!/Round 1\s*0\s*:\s*0/.test(webScore ?? '')) throw new Error(`web: expected "Round 1 0 : 0", got "${webScore}"`);
+      const g = await gameAttr(app);
+      if (g?.phase !== 'dealing' || g.candeal !== '1') throw new Error(`the app's host should deal first, got ${JSON.stringify(g)}`);
+      await sleep(300);
+      await app.screenshot({ path: path.join(OUT, 'app-restart.png') });
+      const errs = [...aw.errors, ...ww.errors, ...fw.errors].filter((e) => !noise(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      for (const p of [app, web, fan]) await p.context().close();
+      return `web spectator approved from the app (saw ${faces} face-up cards); app sticker seen and heard by the web player and the spectator (${((fanAt - sent) / 1000).toFixed(1)} s later); restart → both at round 1, 0:0, host deals`;
     });
   } finally {
     await browser.close();
