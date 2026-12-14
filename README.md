@@ -48,6 +48,15 @@ on the server, so they apply on every device at once:
 |---|---|---|
 | ![Privacy settings, Arabic](docs/screenshots/settings-privacy-ar.jpg) | ![Notification settings](docs/screenshots/settings-notify.jpg) | ![Hidden from the rankings, Arabic](docs/screenshots/rankings-hidden-ar.jpg) |
 
+Android and iPhone app (Phase 6a, D44–D48): one Expo / React Native app with the same 3D table, sounds and
+stickers, playing in the same rooms as web players. Guests can create, join and watch rooms; accounts and social
+come in 6b. The pictures are from the app's browser preview, which the end-to-end checks drive; no real phone
+has been tested yet:
+
+| Lobby (Arabic) | Match (Arabic) | Match end (Arabic) | Host restarted |
+|---|---|---|---|
+| ![App lobby, Arabic](docs/screenshots/app-lobby-ar.jpg) | ![App table, Arabic](docs/screenshots/app-table-ar.jpg) | ![App match end, Arabic](docs/screenshots/app-match-end-ar.jpg) | ![App after the host restarted](docs/screenshots/app-restart.jpg) |
+
 ## Repository layout
 
 ```
