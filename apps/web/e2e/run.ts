@@ -20,7 +20,15 @@
  *     the winner #1 this week and the loser not ranked, friends board, badges, ranks and streaks on profiles.
  *  9. Settings (D41–D43): friend requests, pop-ups, online status, invitations and rankings switched off and
  *     on, each checked from the other player's side; saved with the player and followed live on a second device.
- * Screenshots: desktop, phone (Arabic), spectator, lobby, friends, rankings, badges and settings (Arabic phone + English desktop).
+ * The phone app's browser build (Phase 6), beside the web app:
+ *  app match — an Arabic app hosts a web player through the invite link; both play a whole match.
+ *  app host — the app approves a web spectator, sends a sticker and restarts the match.
+ *  app accounts (6b) — sign up with an Arabic username, picture and photo (system picker → 256 px JPEG), rename,
+ *     badges, the four settings tabs saved on the server, sign out and in, Google round trip (PKCE) to a username.
+ *  app social (6b) — the app and a web account become friends (pop-up → accept), see each other online, invite
+ *     each other from the lobby and are seated through the pop-up's Join; the rankings page.
+ * Screenshots: desktop, phone (Arabic), spectator, lobby, friends, rankings, badges and settings (Arabic phone + English desktop),
+ * and the app's lobby, table, match end, restart, sign-in, profile, settings, friends and rankings.
  * E2E_ONLY=<text> runs only the checks whose name contains it, e.g. E2E_ONLY=rankings (E2E_ONLY=app: the app's checks).
  * E2E_DEBUG=1 also logs each player step (time taken, what the page showed), every 30 s the pages still open,
  * and at the end how many of the test players' moves were the bots' choice.
@@ -55,6 +63,8 @@ const APP = `http://127.0.0.1:${APP_PORT}`;
 const APP_CHECKS = {
   match: 'app (6a): an Arabic phone app hosts a web player through the invite link; both play a whole match',
   host: 'app (6a): the app hosts — approves a web spectator, sends a sticker, restarts the match for everyone',
+  accounts: 'app (6b): accounts in the Arabic app — sign up, Arabic username, picture and photo, rename, badges, settings tabs, sign out/in, Google round trip',
+  social: 'app (6b): the app and the web — friend request pop-up → accept, live status, invitations both ways → seated, rankings',
 } as const;
 const procs: ChildProcess[] = [];
 const results: { name: string; ok: boolean; detail: string }[] = [];
@@ -120,7 +130,12 @@ async function boot(): Promise<void> {
   mkdirSync(OUT, { recursive: true });
   if (Object.values(APP_CHECKS).some(wanted)) {
     // the app's browser build talks to the same test server (EXPO_PUBLIC_* values are fixed at build time)
-    execSync(`npx expo export -p web --output-dir ${APP_DIST} --clear`, { cwd: MOBILE, stdio: 'ignore', env: { ...process.env, EXPO_PUBLIC_SERVER_URL: `http://127.0.0.1:${API}`, EXPO_NO_TELEMETRY: '1' } });
+    // accounts (D49): like the web build, it signs in against the test stand-in for Supabase Auth
+    execSync(`npx expo export -p web --output-dir ${APP_DIST} --clear`, {
+      cwd: MOBILE,
+      stdio: 'ignore',
+      env: { ...process.env, EXPO_PUBLIC_SERVER_URL: `http://127.0.0.1:${API}`, EXPO_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${API}`, EXPO_PUBLIC_SUPABASE_ANON_KEY: 'fake-anon-key', EXPO_NO_TELEMETRY: '1' },
+    });
     appServer = await serveApp(APP_DIST);
   }
   // accounts (D29): the web app signs in against the test stand-in for Supabase Auth on the dev-fast server
@@ -368,6 +383,41 @@ async function appLogin(page: Page, name: string, url = '/'): Promise<void> {
   await page.getByTestId('guest-login').click();
 }
 
+/** A new account in the phone app (its browser build), ending on its home screen. */
+async function appSignUp(p: Page, email: string, username: string): Promise<void> {
+  await p.goto(`${APP}/?e2e=1&fast=1`);
+  await p.getByTestId('mode-signup').click();
+  await p.getByTestId('email-input').fill(email);
+  await p.getByTestId('password-input').fill('long-enough-9');
+  await p.getByTestId('account-submit').click();
+  await p.getByTestId('username-input').waitFor({ timeout: 15_000 });
+  await p.getByTestId('username-input').fill(username);
+  await p.getByTestId('username-save').click();
+  await p.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+}
+
+/** The game session the page keeps (token and who I am). */
+function sessionOf(p: Page): Promise<{ token: string; user: { id: string; avatar: string | null; username: string | null } }> {
+  return p.evaluate(() => JSON.parse(localStorage.getItem('l400.session') ?? '{}'));
+}
+
+/** My notification and privacy settings as the server keeps them (D41–D42). */
+async function serverSettings(p: Page): Promise<{ notify: Record<string, boolean>; privacy: Record<string, boolean> }> {
+  const { token } = await sessionOf(p);
+  return (await fetch(`http://127.0.0.1:${API}/me/settings`, { headers: { authorization: `Bearer ${token}` } })).json() as never;
+}
+
+/** Width and height from a JPEG's frame header. */
+function jpegSize(b: Buffer): [number, number] | null {
+  let i = 2;
+  while (i + 9 < b.length && b[i] === 0xff) {
+    const marker = b[i + 1]!;
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
 /** Tricks won so far, from the app's seat badges. */
 function appTricks(page: Page): Promise<number> {
   return page.evaluate(() => [...document.querySelectorAll('[data-testid^=badge-][data-tricks]')].reduce((n, el) => n + Number(el.getAttribute('data-tricks')), 0));
@@ -613,18 +663,23 @@ async function main(): Promise<void> {
       if (!name.includes(username)) throw new Error(`signed back in as "${name}", expected ${username}`);
       if ((await statNumber(a, 'games')) !== 1) throw new Error('the match should still be there after signing in again');
 
-      // 7. Google and Apple open their sign-in pages (the real ones need the owner's project)
+      // 7. Google and Apple open their sign-in pages (here the test stand-in; the real ones need the owner's project);
+      //    Apple goes all the way: back to /auth/callback with a one-time code (PKCE), then a username for the new account
       const { page: c } = await newPage(browser, { size: [800, 600] });
       for (const provider of ['google', 'apple']) {
         await c.goto(`${BASE}/?e2e=1&fast=1`);
         await c.getByTestId(`oauth-${provider}`).click();
         await c.waitForURL((u: URL) => u.pathname === '/auth/v1/authorize' && u.searchParams.get('provider') === provider, { timeout: 10_000 });
       }
+      await c.getByTestId('fake-email').fill(`apple_${stamp}@example.com`);
+      await c.getByTestId('fake-continue').click();
+      await c.getByTestId('username-input').waitFor({ timeout: 20_000 });
+      if (new URL(c.url()).pathname !== '/') throw new Error(`after Apple the page should be home, got ${c.url()}`);
 
       const errs = [...aw.errors, ...bw.errors].filter((e) => !/GPU stall|THREE\.Clock|WebGL|404/.test(e));
       if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
       for (const p of [a, b, c]) await p.context().close();
-      return `guest match kept after sign-up (${xpAfter.replace(/[⁦-⁩]/g, '').trim()}); username → renamed ${username}; preset + photo (shown in the lobby); invite → sign-up → room ${code}; sign out/in; Google & Apple pages open`;
+      return `guest match kept after sign-up (${xpAfter.replace(/[⁦-⁩]/g, '').trim()}); username → renamed ${username}; preset + photo (shown in the lobby); invite → sign-up → room ${code}; sign out/in; Google & Apple pages open, Apple → back → username`;
     });
 
     await check('swipe to play: sliding a card up toward the table plays it (mouse on desktop, touch on an iPhone); short or sideways slides do not', async () => {
@@ -1292,6 +1347,213 @@ async function main(): Promise<void> {
       if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
       for (const p of [app, web, fan]) await p.context().close();
       return `web spectator approved from the app (saw ${faces} face-up cards); app sticker seen and heard by the web player and the spectator (${((fanAt - sent) / 1000).toFixed(1)} s later); restart → both at round 1, 0:0, host deals`;
+    });
+    await check(APP_CHECKS.accounts, async () => {
+      const stamp = Date.now().toString(36);
+      const email = `app_${stamp}@example.com`;
+      const { page: a, watch: aw } = await newPage(browser, { mobile: true, lang: 'ar' });
+
+      // 1. sign up in the Arabic app and choose an Arabic username (D31, D49)
+      await a.goto(`${APP}/?e2e=1&fast=1`);
+      await a.getByTestId('account-panel').waitFor({ timeout: 20_000 });
+      await a.screenshot({ path: path.join(OUT, 'app-welcome-ar.png') });
+      await a.getByTestId('mode-signup').click();
+      await a.getByTestId('email-input').fill(email);
+      await a.getByTestId('password-input').fill('long-enough-6');
+      await a.getByTestId('account-submit').click();
+      await a.getByTestId('choose-username').waitFor({ timeout: 15_000 });
+      const username = `لاعب_${stamp}`.slice(0, 20);
+      await a.getByTestId('username-input').fill(username);
+      await a.getByTestId('username-save').click();
+      await a.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+      if (!plain(await a.getByTestId('dashboard-name').textContent()).includes(username)) throw new Error('home should greet the new username');
+      for (const id of ['friends-card', 'ranking-card', 'recent-matches', 'bell']) await a.getByTestId(id).waitFor({ timeout: 10_000 });
+      if (await a.getByTestId('create-account-banner').count()) throw new Error('an account should not see the create-account banner');
+
+      // 2. profile: a character, then a photo from the picker — cropped square, 256 px JPEG (D33, D50)
+      await a.getByTestId('profile-card').click();
+      await a.getByTestId('profile').waitFor();
+      await a.getByTestId('edit-profile').click();
+      await a.getByTestId('preset-cedar').click();
+      await a.waitForFunction(() => document.querySelector('[data-testid=profile] [data-avatar="preset:cedar"]') !== null, null, { timeout: 10_000 });
+      const picture = await a.screenshot({ clip: { x: 0, y: 0, width: 90, height: 60 } }); // a wide PNG
+      const chooser = a.waitForEvent('filechooser', { timeout: 10_000 });
+      await a.getByTestId('upload-photo').click();
+      await (await chooser).setFiles({ name: 'me.png', mimeType: 'image/png', buffer: picture });
+      await a.waitForFunction(() => document.querySelector('[data-testid=profile] [data-avatar^="photo:"]') !== null, null, { timeout: 15_000 });
+      const me = (await sessionOf(a)).user;
+      const photo = await fetch(`http://127.0.0.1:${API}/photos/${me.id}?v=${me.avatar?.split(':')[1]}`);
+      const bytes = Buffer.from(await photo.arrayBuffer());
+      const size = jpegSize(bytes);
+      if (photo.headers.get('content-type') !== 'image/jpeg' || size?.join('x') !== '256x256') throw new Error(`photo: ${photo.headers.get('content-type')} ${size?.join('x')}`);
+
+      // 3. rename: the profile follows the new name to its new address, still mine
+      const renamed = `ر_${stamp}`.slice(0, 20);
+      await a.getByTestId('username-input').fill(renamed);
+      await a.getByTestId('username-save').click();
+      await a.waitForURL((u: URL) => decodeURIComponent(u.pathname) === `/u/${renamed}`, { timeout: 10_000 });
+      await a.waitForFunction((n: string) => document.querySelector('[data-testid=profile-name]')?.textContent === n, renamed, { timeout: 10_000 });
+      if (!(await a.getByTestId('edit-profile').count())) throw new Error('after a rename the profile should still be editable');
+
+      // 4. badges (D39): all of them, none unlocked yet; a tap tells what one takes
+      const tiles = await a.locator('[data-testid^="ach-"][data-unlocked]').count();
+      const count = plain(await a.getByTestId('achievements-count').textContent());
+      if (tiles < 20 || !count.startsWith('0 /')) throw new Error(`badges: ${tiles} tiles, "${count}"`);
+      await a.locator('[data-testid^="ach-"][data-unlocked]').first().click();
+      await a.getByTestId('ach-detail').waitFor({ timeout: 10_000 });
+      await a.getByTestId('ach-detail').getByLabel('close').click();
+      await sleep(400);
+      await a.screenshot({ path: path.join(OUT, 'app-profile-ar.png') });
+
+      // 5. the four settings tabs; notifications and privacy are saved with the player (D41–D43)
+      await a.getByTestId('profile-back').click();
+      await a.getByTestId('dashboard').waitFor();
+      await a.getByTestId('open-settings').click();
+      for (const tab of ['general', 'notify', 'privacy', 'account']) {
+        await a.getByTestId(`settings-tab-${tab}`).click();
+        await a.locator(`[data-testid=settings-tab-${tab}][data-selected=true]`).waitFor({ timeout: 5_000 });
+        await a.getByTestId(`settings-panel-${tab}`).waitFor({ timeout: 5_000 });
+      }
+      await a.getByTestId('settings-tab-notify').click();
+      await a.locator('[data-testid=settings-notify][data-loaded=true]').waitFor({ timeout: 10_000 });
+      await a.getByTestId('set-notify-popups-switch').click();
+      await a.locator('[data-testid=set-notify-popups][data-checked=false]').waitFor({ timeout: 10_000 });
+      if ((await serverSettings(a)).notify.popups !== false) throw new Error('pop-ups off was not saved on the server');
+      await a.getByTestId('set-notify-popups-switch').click();
+      await a.getByTestId('settings-tab-privacy').click();
+      await a.locator('[data-testid=settings-privacy][data-loaded=true]').waitFor({ timeout: 10_000 });
+      await a.getByTestId('set-privacy-rankings-switch').click();
+      await a.locator('[data-testid=set-privacy-rankings][data-checked=false]').waitFor({ timeout: 10_000 });
+      if ((await serverSettings(a)).privacy.rankings !== false) throw new Error('hiding from the rankings was not saved on the server');
+      await sleep(300);
+      await a.screenshot({ path: path.join(OUT, 'app-settings-privacy-ar.png') });
+      await a.getByTestId('set-privacy-rankings-switch').click();
+      await a.locator('[data-testid=set-privacy-rankings][data-checked=true]').waitFor({ timeout: 10_000 });
+      const saved = await serverSettings(a);
+      if (!saved.notify.popups || !saved.privacy.rankings) throw new Error(`switching back on was not saved: ${JSON.stringify(saved)}`);
+      await a.getByTestId('settings-tab-account').click();
+      await a.getByTestId('account-email').filter({ hasText: email }).waitFor({ timeout: 10_000 });
+      await a.locator('[data-testid=account-method][data-method=email]').waitFor();
+      await a.getByTestId('change-password').waitFor();
+
+      // 6. sign out, then sign in again with the password
+      await a.getByTestId('sign-out').click();
+      await a.getByTestId('account-panel').waitFor({ timeout: 15_000 });
+      await a.getByTestId('email-input').fill(email);
+      await a.getByTestId('password-input').fill('long-enough-6');
+      await a.getByTestId('account-submit').click();
+      await a.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+      if (!plain(await a.getByTestId('dashboard-name').textContent()).includes(renamed)) throw new Error('signed back in as someone else');
+      await a.locator('[data-testid=profile-card] [data-avatar^="photo:"]').waitFor({ timeout: 10_000 });
+
+      // 7. Google: its sign-in page (the test stand-in) → back into the app with a one-time code (PKCE) → username
+      await a.getByTestId('open-settings').click();
+      await a.getByTestId('settings-tab-account').click();
+      await a.getByTestId('sign-out').click();
+      await a.getByTestId('oauth-google').click();
+      await a.waitForURL((u: URL) => u.pathname === '/auth/v1/authorize' && u.searchParams.get('provider') === 'google' && u.searchParams.get('code_challenge_method') === 's256', { timeout: 10_000 });
+      const back = new URL(a.url()).searchParams.get('redirect_to');
+      if (back !== `${APP}/auth/callback`) throw new Error(`Google should come back to ${APP}/auth/callback, not ${back}`);
+      await a.getByTestId('fake-email').fill(`g_${stamp}@example.com`);
+      await a.getByTestId('fake-continue').click();
+      await a.getByTestId('choose-username').waitFor({ timeout: 20_000 });
+      await a.getByTestId('username-input').fill(`g_${stamp}`.slice(0, 20));
+      await a.getByTestId('username-save').click();
+      await a.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+      await a.getByTestId('open-settings').click();
+      await a.getByTestId('settings-tab-account').click();
+      await a.locator('[data-testid=account-method][data-method=google]').waitFor({ timeout: 10_000 });
+      if (await a.getByTestId('change-password').count()) throw new Error('a Google account has no password to change');
+
+      const errs = aw.errors.filter((e) => !noise(e) && !/404/.test(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      await a.context().close();
+      return `«${username}» → renamed «${renamed}»; preset + photo (${bytes.length} B JPEG, ${size?.join('×')}); ${tiles} badges; settings saved on the server and back; sign out/in; Google → /auth/callback → username → method google`;
+    });
+
+    await check(APP_CHECKS.social, async () => {
+      const digits = String(Date.now()).slice(-6);
+      const appUser = `هاتف_${digits}`;
+      const webUser = `web_${digits}`;
+      const { page: a, watch: aw } = await newPage(browser, { mobile: true, lang: 'ar' });
+      const { page: b, watch: bw } = await newPage(browser, { size: [1100, 760] });
+      await appSignUp(a, `phone_${digits}@example.com`, appUser);
+      await signUp(b, `web_${digits}@example.com`, webUser);
+
+      // 1. the web player finds the app player and asks; the app gets a live pop-up and the bell (welcome + request)
+      await b.getByTestId('find-friends').click();
+      await b.getByTestId('friend-search').fill(appUser);
+      const row = b.getByTestId('search-results').getByTestId(`friend-${appUser}`);
+      await row.waitFor({ timeout: 10_000 });
+      await row.getByTestId('add-friend').click();
+      const request = a.locator('[data-testid=note-popup][data-kind=friendRequest]');
+      await request.waitFor({ timeout: 15_000 });
+      await a.getByTestId('bell-count').filter({ hasText: '2' }).waitFor({ timeout: 10_000 });
+      await sleep(600);
+      await a.screenshot({ path: path.join(OUT, 'app-friend-request-ar.png') });
+      await request.getByTestId('note-accept').click();
+      await b.locator('[data-testid=note-popup][data-kind=friendAccepted]').waitFor({ timeout: 15_000 });
+
+      // 2. both see each other online (D35); the app's friends page
+      await b.getByTestId('tab-friends').click();
+      await waitStatus(b, appUser, 'online');
+      await a.getByTestId('friends-all').click();
+      await a.getByTestId('friends-page').waitFor();
+      await waitStatus(a, webUser, 'online');
+      await a.screenshot({ path: path.join(OUT, 'app-friends-ar.png') });
+
+      // 3. the app hosts and invites the web friend (D36); the web player joins from the pop-up
+      await a.getByTestId('friends-back').click();
+      const code = await createRoom(a);
+      await waitStatus(b, appUser, 'lobby');
+      await a.getByTestId('invite-friends-open').click();
+      const inv = a.getByTestId('invite-friends');
+      await inv.getByTestId(`friend-${webUser}`).getByTestId('invite-friend').click();
+      await inv.getByTestId(`friend-${webUser}`).getByTestId('invite-sent').waitFor({ timeout: 10_000 });
+      const invite = b.locator('[data-testid=note-popup][data-kind=roomInvite]');
+      await invite.waitFor({ timeout: 15_000 });
+      await invite.getByTestId('note-join').click();
+      await b.getByTestId('lobby').waitFor({ timeout: 20_000 });
+      if (!b.url().includes(`/room/${code}`)) throw new Error(`the web player should be seated in ${code}, got ${b.url()}`);
+      await inv.getByLabel('close').click();
+      await a.waitForFunction((n: string) => [0, 1, 2, 3].some((s) => document.querySelector(`[data-testid=seat-${s}]`)?.textContent?.includes(n)), webUser, { timeout: 15_000 });
+
+      // 4. the other way: both leave; the web player hosts and invites the app, which joins from its pop-up
+      await b.getByTestId('lobby-leave').click();
+      await b.getByTestId('confirm-leave-lobby').click();
+      await b.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+      await a.getByTestId('lobby-leave').click();
+      await a.getByTestId('confirm-leave-lobby').click();
+      await a.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+      const code2 = await createRoom(b);
+      await b.getByTestId('invite-friends-open').click();
+      await b.getByTestId('invite-friends').getByTestId(`friend-${appUser}`).getByTestId('invite-friend').click();
+      const appInvite = a.locator('[data-testid=note-popup][data-kind=roomInvite]');
+      await appInvite.waitFor({ timeout: 15_000 });
+      await appInvite.getByTestId('note-join').click();
+      await a.getByTestId('lobby').waitFor({ timeout: 20_000 });
+      if (!a.url().includes(`/room/${code2}`)) throw new Error(`the app should be seated in ${code2}, got ${a.url()}`);
+      await sleep(400);
+      await a.screenshot({ path: path.join(OUT, 'app-invited-lobby-ar.png') });
+
+      // 5. rankings (D38): periods and the friends board; nobody has a ranked win yet
+      await a.getByTestId('lobby-leave').click();
+      await a.getByTestId('confirm-leave-lobby').click();
+      await a.getByTestId('dashboard').waitFor({ timeout: 15_000 });
+      await a.getByTestId('rankings-link').click();
+      await a.locator('[data-testid=leaderboard][data-loaded="1"][data-period=week][data-scope=all]').waitFor({ timeout: 10_000 });
+      await a.getByTestId('period-month').click();
+      await a.locator('[data-testid=leaderboard][data-loaded="1"][data-period=month]').waitFor({ timeout: 10_000 });
+      await a.getByTestId('scope-friends').click();
+      await a.locator('[data-testid=leaderboard][data-loaded="1"][data-period=month][data-scope=friends]').waitFor({ timeout: 10_000 });
+      const meRanked = await a.locator('[data-testid=rank-row][data-me="1"]').count();
+      if (meRanked) throw new Error('a player with no ranked wins should not be on the board');
+      await a.screenshot({ path: path.join(OUT, 'app-rankings-ar.png') });
+
+      const errs = [...aw.errors, ...bw.errors].filter((e) => !noise(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      for (const p of [a, b]) await p.context().close();
+      return `web «${webUser}» → request → app pop-up + bell 2 → accepted; both online; app invites → web seated in ${code}; web invites → app seated in ${code2}; app rankings week/month, friends`;
     });
   } finally {
     await browser.close();

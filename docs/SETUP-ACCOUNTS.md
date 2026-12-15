@@ -30,6 +30,8 @@ or Postmark): Supabase's built-in sender only allows a few emails per hour and i
 - **Site URL**: your web app, e.g. `https://play.example.com`
 - **Redirect URLs**: add `https://play.example.com/auth/callback` and `https://play.example.com/auth/reset`
   (and `http://localhost:5173/auth/callback`, `http://localhost:5173/auth/reset` for development)
+- **Phone apps (D49)**: also add `lebanese400://auth/callback` and `lebanese400://auth/reset`.
+  While trying the app in Expo Go, also add `exp://**` (remove it before going live).
 
 ## 4. Google
 
@@ -56,6 +58,8 @@ or Postmark): Supabase's built-in sender only allows a few emails per hour and i
 | Game server (`apps/server/.env` or the hosting's secrets) | `SUPABASE_URL` | Project URL |
 | | `SUPABASE_SERVICE_ROLE_KEY` | service_role key (**secret**) |
 | | `SUPABASE_JWT_SECRET` | only for older projects that still use a shared JWT secret |
+| Phone apps (`apps/mobile/.env.local` or the EAS build profile) | `EXPO_PUBLIC_SUPABASE_URL` | Project URL |
+| | `EXPO_PUBLIC_SUPABASE_ANON_KEY` | anon / public key |
 
 Never put the service_role key in the web or mobile app.
 
@@ -64,5 +68,8 @@ Never put the service_role key in the web or mobile app.
 - The app signs in with Supabase, then sends the Supabase token **once** to our game server (`POST /auth/session`),
   which checks it (signature from the project's public keys, issuer, audience, expiry) and gives back its own game session.
 - A guest who creates an account on the same device keeps their matches and XP (D30).
+- Phones (D49): Google and Apple open in the phone's secure sign-in sheet and hand a one-time code back to the app
+  (`lebanese400://auth/callback`); the app proves it started the sign-in (PKCE) and swaps the code for the session.
+  Email links (confirm, new password) open the app the same way — on the phone where they were asked for.
 - "Delete account" removes the profile, photo and username and — with the service_role key — the Supabase login (D33).
 - Tests and development use a small stand-in for Supabase Auth inside the dev server (`apps/server/scripts/fakeSupabaseAuth.ts`), never in production.

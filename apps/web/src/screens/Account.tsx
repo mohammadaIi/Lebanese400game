@@ -88,9 +88,11 @@ export function AuthCallback() {
         const params = new URLSearchParams(location.search);
         const error = params.get('error_description') ?? new URLSearchParams(location.hash.slice(1)).get('error_description');
         if (error) throw new AuthProblem('errors.generic');
-        // the link's code could not be used here (e.g. a confirmation link opened on another device): say why
         const { error: linkError } = await supabase.auth.initialize();
         if (linkError) throw authProblem(linkError);
+        // a link that could not be used here: a confirmation link opened in another browser or on another
+        // device (its one-time secret stays where the account was created) — the email is confirmed all the same
+        if (params.get('code') && !(await supabase.auth.getSession()).data.session) throw new AuthProblem('auth.confirmedSignIn');
         await finishSignIn();
         nav(takeReturn(), { replace: true });
       } catch (err) {
@@ -111,6 +113,17 @@ export function ResetPassword() {
   const nav = useNavigate();
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  // the link signs the player in for a moment; it only works where the reset was asked for (it carries half of a one-time secret)
+  useEffect(() => {
+    if (!supabase) return;
+    const auth = supabase.auth;
+    void (async () => {
+      const { error } = await auth.initialize();
+      if (!error && (await auth.getSession()).data.session) return;
+      toast(t(new URLSearchParams(location.search).get('code') ? 'auth.resetOtherDevice' : 'errors.generic'), 'error', 8000);
+      nav('/', { replace: true });
+    })();
+  }, [nav, t]);
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (password.length < 8) return toast(t('auth.weakPassword'), 'error');

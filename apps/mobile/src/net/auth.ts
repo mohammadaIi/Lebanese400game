@@ -12,6 +12,7 @@ import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
+import { isSignInReturn } from './links';
 
 // written out in full: Expo fills in EXPO_PUBLIC_* values when it builds the app
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
@@ -92,7 +93,7 @@ export async function signInWithProvider(provider: 'google' | 'apple'): Promise<
  * (app/+native-intent.ts).
  */
 export function isSheetReturn(path: string): boolean {
-  return sheetOpen && /(^|[/:])auth\/callback([?#/]|$)/.test(path.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '/'));
+  return sheetOpen && isSignInReturn(path);
 }
 
 // ---- come back to the invite (or page) the player started from (spec §13.3), as on the web.

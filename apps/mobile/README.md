@@ -10,22 +10,31 @@ and iPhone players share one table.
   - Card and terrace pictures are painted by the web's code and saved as images in `assets/textures/`.
   - Re-make them after art changes: `pnpm textures`.
 
-## What works (Phase 6a)
+## What works (Phases 6a and 6b)
 
 | Area | In the app |
 |---|---|
-| Start | Guest name, home: resume a match, create a room, join or watch by code |
+| Start | Sign in with email and password, Google or Apple (D49), or play as a guest; choose a username |
+| Home | Picture, level and XP, resume a match, create a room, join or watch by code, friends, this week's ranking, my numbers and latest matches, the bell |
 | Lobby | Seats, bots, ready, owner controls (D5, D12), invite through the phone's share sheet or copy the link |
 | Match | 3D table, tap or swipe to play, bidding, timers, trick and round banners, scoreboard, card legend (D19) |
 | End of match | Tie decision (D15), match end, leave (D6), owner restart (D28) |
 | Extras | Stickers with video and sound (D26), spectators with approval and the 30 s delay (D7, D23) |
 | Sound | Sounds and music, including the Ace of Hearts clip (D16, D17) |
-| Settings | General tab: language, sound, music, graphics, reduced motion |
+| Profile | Picture (12 characters, or a photo from the phone's picker, D50), username, level, ranks, numbers, badges, match history |
+| Friends | Search by username, requests, online status, remove (D34, D35) |
+| Notifications | The bell and live pop-ups while the app is open: requests, invitations to play or watch, results, badges (D37, D51) |
+| Invitations | Invite friends from the lobby (to play) or the match (to watch); join from the pop-up (D36) |
+| Rankings | This week, this month, all time; everyone or friends (D38) |
+| Settings | General · Notifications · Privacy · Account, like the web (D41–D43) |
 | Phone behaviour (D47) | Arabic right-to-left (changing the language restarts the app, D46), upright on phones, screen stays on, Android back button opens Leave |
 
-**Coming later:**
-- **6b:** accounts, profile, friends, notifications, rankings, the other Settings tabs.
-- **6c:** invite links that open the app, push notifications, icon and splash, store build profiles.
+**Coming later (6c):** invite links that open the app, push notifications to a closed app, Apple's own
+"Sign in with Apple" button on iPhones, icon and splash, store build profiles.
+
+**Accounts** need the owner's Supabase project ([docs/SETUP-ACCOUNTS.md](../../docs/SETUP-ACCOUNTS.md)):
+its URL and public key in the build, and `lebanese400://auth/callback` and `lebanese400://auth/reset` in its
+redirect URLs. Without them the app hides accounts and everyone plays as a guest.
 
 ## Try it on your phone (free, Expo Go)
 
@@ -96,6 +105,7 @@ Building for iPhone needs a Mac with Xcode, or Expo's cloud builds (EAS) with an
 |---|---|
 | `EXPO_PUBLIC_SERVER_URL` | The game server for store builds, e.g. `https://api.example.com`. If not set: in development, the computer running Expo; in test builds, the address typed in the app |
 | `EXPO_PUBLIC_SERVER_PICKER=1` | Test build (D48): a field for the server address, and plain `http` allowed on the home Wi-Fi. Store builds leave it out |
+| `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Accounts (D49): the Supabase project's URL and public key. Never the service_role key |
 | `EXPO_PUBLIC_E2E`, `EXPO_PUBLIC_FAST` | Hooks for the automated tests only |
 
 ## Scripts and checks
@@ -104,7 +114,7 @@ Building for iPhone needs a Mac with Xcode, or Expo's cloud builds (EAS) with an
 pnpm dev:mobile                           # Expo dev server for Expo Go (press w for a browser preview;
                                           # start the server with CORS_ORIGINS=http://localhost:5173,http://localhost:8081)
 pnpm --filter @l400/mobile typecheck
-pnpm --filter @l400/mobile test           # every bundled sound, sticker and picture exists
+pnpm --filter @l400/mobile test           # bundled media exist; sign-in links; photo bytes
 pnpm --filter @l400/mobile export         # Android + iOS bundles compile (Hermes)
 E2E_ONLY=app pnpm e2e                     # the app's browser build plays matches with web players
 ```
@@ -114,3 +124,7 @@ E2E_ONLY=app pnpm e2e                     # the app's browser build plays matche
 - The test ids are the same as the web's.
 - One check plays a whole match in Arabic beside a web player who joined by the invite link.
 - Another has the app's owner approve a web spectator, send a sticker and restart the match.
+- Accounts (6b): sign up in Arabic, picture and photo, rename, badges, the Settings tabs, sign out and in,
+  and Google all the way back into the app (through the dev server's stand-in for Supabase).
+- Social (6b): the app and a web account become friends, see each other online, invite each other and
+  are seated through the pop-up's Join; the rankings page.
