@@ -1426,6 +1426,15 @@ async function main(): Promise<void> {
       await a.locator('[data-testid=set-privacy-rankings][data-checked=false]').waitFor({ timeout: 10_000 });
       if ((await serverSettings(a)).privacy.rankings !== false) throw new Error('hiding from the rankings was not saved on the server');
       await sleep(300);
+      // on or off, each switch's knob stays inside its track (react-native-web has to know the page is right-to-left)
+      const strayKnobs = await a.evaluate(() =>
+        [...document.querySelectorAll('[data-testid$="-switch"]')].flatMap((el) => {
+          const track = el.getBoundingClientRect();
+          const knob = el.children[1]?.getBoundingClientRect();
+          return !knob || knob.left < track.left - 1 || knob.right > track.right + 1 ? [el.getAttribute('data-testid')] : [];
+        }),
+      );
+      if (strayKnobs.length) throw new Error(`switch knobs outside their tracks: ${strayKnobs.join(', ')}`);
       await a.screenshot({ path: path.join(OUT, 'app-settings-privacy-ar.png') });
       await a.getByTestId('set-privacy-rankings-switch').click();
       await a.locator('[data-testid=set-privacy-rankings][data-checked=true]').waitFor({ timeout: 10_000 });

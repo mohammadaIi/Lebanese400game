@@ -15,10 +15,11 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState, Dimensions, Platform } from 'react-native';
+import { AppState, Dimensions, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { sound } from '../src/sound';
 import { ConnectionBanner, Toasts } from '../src/ui/kit';
+import { useDir } from '../src/ui/layout';
 import { NotePopups } from '../src/ui/social';
 import { colors } from '../src/ui/theme';
 
@@ -49,6 +50,7 @@ function usePhoneBehaviour(): void {
 export default function RootLayout() {
   const [loaded, error] = useFonts(FONTS);
   const signedIn = useApp((s) => !!s.session);
+  const dir = useDir();
   usePhoneBehaviour();
   useEffect(() => {
     if (loaded || error) void SplashScreen.hideAsync().catch(() => {});
@@ -56,13 +58,17 @@ export default function RootLayout() {
   if (!loaded && !error) return null;
   return (
     <SafeAreaProvider style={{ backgroundColor: colors['night-900'] }}>
-      <StatusBar style="light" />
-      <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: colors['night-900'] } }}>
-        <Stack.Screen name="room/[code]" options={{ gestureEnabled: false }} />
-      </Stack>
-      {signedIn && <NotePopups />}
-      <Toasts />
-      <ConnectionBanner />
+      {/* the browser build: tells react-native-web the direction, so start/end styles and switches
+          follow Arabic as on phones (where it comes from I18nManager, D46) */}
+      <View style={{ flex: 1 }} {...(Platform.OS === 'web' ? ({ dir } as object) : null)}>
+        <StatusBar style="light" />
+        <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: colors['night-900'] } }}>
+          <Stack.Screen name="room/[code]" options={{ gestureEnabled: false }} />
+        </Stack>
+        {signedIn && <NotePopups />}
+        <Toasts />
+        <ConnectionBanner />
+      </View>
     </SafeAreaProvider>
   );
 }

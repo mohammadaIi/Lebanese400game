@@ -34,7 +34,8 @@ and iPhone players share one table.
 
 **Accounts** need the owner's Supabase project ([docs/SETUP-ACCOUNTS.md](../../docs/SETUP-ACCOUNTS.md)):
 its URL and public key in the build, and `lebanese400://auth/callback` and `lebanese400://auth/reset` in its
-redirect URLs. Without them the app hides accounts and everyone plays as a guest.
+redirect URLs (plus `exp://**` while trying it in Expo Go). Without them the app hides accounts and everyone
+plays as a guest.
 
 ## Try it on your phone (free, Expo Go)
 
