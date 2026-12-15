@@ -22,6 +22,7 @@ import { Btn, Modal, Txt } from '../ui/kit';
 import { useWide } from '../ui/layout';
 import { Pop, Pulse } from '../ui/motion';
 import { SettingsButton } from '../ui/settings';
+import { InviteFriendsButton } from '../ui/social';
 import { colors } from '../ui/theme';
 
 const KEEP_AWAKE = 'l400-match';
@@ -97,6 +98,7 @@ export function Game({ room, driver }: { room: RoomSnapshot; driver: GameDriver 
           <View style={styles.group}>
             <Btn small label="🚪" onPress={() => setModal('leave')} accessibilityLabel={t('common.leave')} testID="leave" />
             {canRestart && <Btn small label="🔄" onPress={() => setModal('restart')} accessibilityLabel={t('game.restart')} testID="restart" />}
+            <InviteFriendsButton room={room} compact />
           </View>
           <View style={styles.scorePill} testID="score-pill" dataSet={{ round: display.roundNumber, decisive: display.decisive ? '1' : '0', a: teamA, b: teamB }}>
             <Txt weight="bold" size={13} color="rgba(255,255,255,0.8)" numberOfLines={1} style={{ flexShrink: 1 }}>

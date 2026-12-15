@@ -1,6 +1,6 @@
 /**
- * App start-up, before the first screen: storage, the server address, saved
- * settings, language and direction (D46), sounds.
+ * App start-up, before the first screen: storage, the server address, sign-in
+ * (D49), saved settings, language and direction (D46), sounds.
  */
 import 'expo-sqlite/localStorage/install'; // the shared store keeps the session and settings in localStorage
 import { configureClient } from '@l400/client/config';
@@ -11,6 +11,7 @@ import * as Updates from 'expo-updates';
 import { DevSettings, I18nManager, Platform } from 'react-native';
 import { TEXTURES } from './assets';
 import { flag } from './flags';
+import { setupAccounts } from './net/auth';
 import { serverAddress } from './server';
 import { sound } from './sound';
 
@@ -47,6 +48,7 @@ configureClient({
   textures: TEXTURES,
   onLangApplied: applyDirection,
 });
+setupAccounts();
 
 hydrate(detectLang(getLocales()[0]?.languageTag));
 initI18n(useApp.getState().settings.lang);

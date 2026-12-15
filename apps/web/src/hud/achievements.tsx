@@ -7,7 +7,7 @@ import { type Achievement, ACHIEVEMENTS, type AchievementsView, progressOf } fro
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApp } from '@l400/client/net';
-import { badgeGoal, badgeName, type BadgeTier, badgeTitle, starsOf, tierOf } from '@l400/client/ui';
+import { badgeGoal, badgeName, type BadgeTier, badgeTitle, shortDate, starsOf, tierOf } from '@l400/client/ui';
 import { Modal } from './ui';
 
 /** Ring and glow per tier. */
@@ -20,9 +20,6 @@ const TIER_STYLE: Record<BadgeTier, string> = {
 const TIER_TEXT: Record<BadgeTier, string> = { bronze: 'text-[#e3a46b]', silver: 'text-[#dfe6ee]', gold: 'text-gold', feat: 'text-fuchsia-300' };
 const LOCKED = 'bg-white/5 opacity-40 ring-white/15 grayscale';
 
-function date(iso: string, lang: string, year: boolean): string {
-  return new Date(iso).toLocaleDateString(lang === 'ar' ? 'ar-LB' : 'en-GB', year ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
-}
 
 function Stars({ a, dim }: { a: Achievement; dim: boolean }) {
   const n = starsOf(a);
@@ -72,7 +69,7 @@ export function AchievementGrid({ view }: { view: AchievementsView }) {
                 <Stars a={a} dim={!has} />
                 <span className="line-clamp-2 text-[11px] font-bold leading-tight">{badgeTitle(t, a)}</span>
                 {has ? (
-                  <span className="text-[10px] opacity-60">{when ? date(when, lang, false) : '✓'}</span>
+                  <span className="text-[10px] opacity-60">{when ? shortDate(when, lang, false) : '✓'}</span>
                 ) : p ? (
                   <Progress value={p.value} goal={p.goal} />
                 ) : (
@@ -105,7 +102,7 @@ function BadgeDetail({ a, has, at, view, onClose }: { a: Achievement; has: boole
         <p className="text-lg font-bold">{badgeGoal(t, a)}</p>
         {has ? (
           <p className="font-bold text-green-300" data-testid="ach-detail-status" data-unlocked="1">
-            ✓ {at ? t('achievements.unlockedOn', { date: date(at, lang, true) }) : t('achievements.unlocked')}
+            ✓ {at ? t('achievements.unlockedOn', { date: shortDate(at, lang) }) : t('achievements.unlocked')}
           </p>
         ) : (
           <>

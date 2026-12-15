@@ -15,6 +15,7 @@ import { goHome } from '../nav';
 import { Avatar, Btn, Modal, Panel, Screen, Txt } from '../ui/kit';
 import { useDir } from '../ui/layout';
 import { SettingsButton } from '../ui/settings';
+import { InviteFriendsButton } from '../ui/social';
 import { colors } from '../ui/theme';
 
 /** The system share sheet exists on phones; in browsers only where the Web Share API does. */
@@ -172,6 +173,7 @@ export function Lobby({ room }: { room: RoomSnapshot }) {
         </View>
 
         <ShareInvite room={room} />
+        <InviteFriendsButton room={room} />
 
         <View style={{ gap: 8, direction: 'ltr' }}>
           <View style={{ flexDirection: 'row', gap: 8 }}>

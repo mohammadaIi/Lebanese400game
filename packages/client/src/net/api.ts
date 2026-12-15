@@ -8,12 +8,15 @@ import { client, RequestError } from './client';
 import { setSession, useApp } from './store';
 
 /** A request to the game server with my session; failures become `RequestError`s with the server's error code. */
-export async function call<T>(path: string, init: { method?: string; json?: unknown; body?: Blob; auth?: boolean } = {}): Promise<T> {
+export async function call<T>(
+  path: string,
+  init: { method?: string; json?: unknown; body?: Blob | Uint8Array<ArrayBuffer>; type?: string; auth?: boolean } = {},
+): Promise<T> {
   const headers: Record<string, string> = {};
   const token = useApp.getState().session?.token;
   if (init.auth !== false && token) headers.authorization = `Bearer ${token}`;
   if (init.json !== undefined) headers['content-type'] = 'application/json';
-  if (init.body) headers['content-type'] = init.body.type;
+  if (init.body) headers['content-type'] = init.type ?? (init.body instanceof Uint8Array ? 'application/octet-stream' : init.body.type);
   let res: Response;
   try {
     res = await fetch(`${serverUrl()}${path}`, {
@@ -56,8 +59,9 @@ export const api = {
     applySession(r, false);
     return r.user;
   },
-  async uploadPhoto(photo: Blob): Promise<Me> {
-    const r = await call<{ token: string; user: Me }>('/me/photo', { method: 'PUT', body: photo });
+  /** D33: a square picture — a Blob in browsers, the JPEG's bytes in the phone apps. */
+  async uploadPhoto(photo: Blob | Uint8Array<ArrayBuffer>, type?: string): Promise<Me> {
+    const r = await call<{ token: string; user: Me }>('/me/photo', { method: 'PUT', body: photo, type });
     applySession(r, useApp.getState().session?.needsUsername ?? false);
     return r.user;
   },

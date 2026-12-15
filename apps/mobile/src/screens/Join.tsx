@@ -1,7 +1,8 @@
 /**
  * Invite links: /join/CODE (take a seat) and /watch/CODE (ask to spectate),
- * also opened from `lebanese400://join/CODE`. Asks for a guest name first if
- * needed, then carries on to the room (spec §13.3).
+ * also opened from `lebanese400://join/CODE`. Signs the player in first if
+ * needed (a guest name or an account, then its username), then carries on to
+ * the room (spec §13.3).
  */
 import { client, RequestError, toast, useApp } from '@l400/client/net';
 import { errorText } from '@l400/client/ui';
@@ -10,8 +11,10 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
+import { takeReturn } from '../net/auth';
 import { goHome } from '../nav';
 import { Btn, Screen, Txt } from '../ui/kit';
+import { ChooseUsername } from './Account';
 import { Welcome } from './Welcome';
 
 export function Join({ code: rawCode, watch = false }: { code: string; watch?: boolean }) {
@@ -27,7 +30,7 @@ export function Join({ code: rawCode, watch = false }: { code: string; watch?: b
   }, [session]);
 
   useEffect(() => {
-    if (!session || started.current) return;
+    if (!session || session.needsUsername || started.current) return;
     if (!parsed.success) {
       toast(t('errors.ROOM_NOT_FOUND'), 'error');
       goHome();
@@ -35,6 +38,7 @@ export function Join({ code: rawCode, watch = false }: { code: string; watch?: b
     }
     if (connection !== 'online') return; // the request needs the socket
     started.current = true;
+    takeReturn(); // we are where the invite pointed
     client.resetRoom();
     const c = parsed.data;
     const go = watch ? client.request('spectate:request', { code: c }) : client.request('room:join', { code: c });
@@ -50,6 +54,7 @@ export function Join({ code: rawCode, watch = false }: { code: string; watch?: b
   }, [session, connection, parsed.success, parsed.data, watch, t]);
 
   if (!session) return <Welcome />;
+  if (session.needsUsername) return <ChooseUsername />;
 
   if (offerWatch) {
     return (

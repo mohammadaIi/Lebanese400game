@@ -1,4 +1,4 @@
 {
-  "ios": { "CFBundleDisplayName": "٤٠٠ اللبنانية" },
+  "ios": { "CFBundleDisplayName": "٤٠٠ اللبنانية", "NSPhotoLibraryUsageDescription": "اختر صورة لملفك الشخصي في اللعبة." },
   "android": { "app_name": "٤٠٠ اللبنانية" }
 }

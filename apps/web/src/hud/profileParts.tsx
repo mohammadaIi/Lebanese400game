@@ -2,6 +2,7 @@
 import { levelFor, type MatchSummary, type PlayerRanks, type PlayerRef, type PlayerStats, RANK_PERIODS } from '@l400/shared';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
+import { shortDate } from '@l400/client/ui';
 import { Avatar, botAvatar, ltr } from './ui';
 
 export function LevelBar({ xp, compact = false }: { xp: number; compact?: boolean }) {
@@ -110,7 +111,7 @@ function PlayerName({ p }: { p: PlayerRef }) {
 export function MatchRow({ m }: { m: MatchSummary }) {
   const { t, i18n } = useTranslation();
   const color = m.result === 'win' ? 'bg-uno-green' : m.result === 'tie' ? 'bg-uno-blue' : 'bg-uno-red';
-  const date = new Date(m.endedAt).toLocaleDateString(i18n.language === 'ar' ? 'ar-LB' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const date = shortDate(m.endedAt, i18n.language);
   const mine = m.teamScores[m.team];
   const theirs = m.teamScores[m.team === 0 ? 1 : 0];
   return (

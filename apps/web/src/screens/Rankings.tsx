@@ -4,7 +4,7 @@
  * me. Only accounts are listed; guests can look. Plus the dashboard's card.
  * A player can hide from every board (D42); they are told so here.
  */
-import { type Leaderboard, type LeaderboardRow, RANK_PERIODS, RANK_SCOPES, type RankPeriod, type RankScope } from '@l400/shared';
+import { type LeaderboardRow, RANK_PERIODS, RANK_SCOPES, type RankPeriod, type RankScope } from '@l400/shared';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -12,37 +12,9 @@ import { SettingsButton } from '../App';
 import { OpenSettingsButton } from '../hud/settings';
 import { Bell } from '../hud/social';
 import { Avatar } from '../hud/ui';
-import { api, client, isGuest, useAccountSettings, useApp } from '@l400/client/net';
+import { client, isGuest, useApp } from '@l400/client/net';
+import { MEDAL, useBoard } from '@l400/client/ui';
 import { accountsEnabled } from '../net/auth';
-
-const MEDAL = ['🥇', '🥈', '🥉'];
-
-/** Load a board; null while loading, 'failed' when the server did not answer. */
-function useBoard(period: RankPeriod, scope: RankScope, attempt = 0): Leaderboard | null | 'failed' {
-  const token = useApp((s) => s.session?.token);
-  // D42: hiding from (or showing in) the rankings changes the boards at once
-  const visible = useAccountSettings((s) => s.settings?.privacy.rankings ?? true);
-  const [board, setBoard] = useState<Leaderboard | null | 'failed'>(null);
-  useEffect(() => {
-    let live = true;
-    // a retry shows the loading rows; a board being refreshed stays until the new one comes (another tab's never shows, below)
-    setBoard((b) => (b === 'failed' ? null : b));
-    api
-      .leaderboard(period, scope)
-      .then((b) => {
-        if (live) setBoard(b);
-      })
-      .catch(() => {
-        if (live) setBoard('failed');
-      });
-    return () => {
-      live = false;
-    };
-  }, [period, scope, attempt, token, visible]);
-  // right after switching tabs (before the effect runs) the previous tab's board is still here: never show it as this one
-  if (board && board !== 'failed' && (board.period !== period || board.scope !== scope)) return null;
-  return board;
-}
 
 /** One row: rank (a medal for the top 3), picture, name and level, wins and games. */
 export function RankRow({ r, me, compact = false }: { r: LeaderboardRow; me: boolean; compact?: boolean }) {

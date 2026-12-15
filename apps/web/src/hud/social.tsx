@@ -3,13 +3,13 @@
  * the bell and its list, live pop-ups, the dashboard card, "invite friends"
  * and the friend button on profiles.
  */
-import { achievementById, type AppNotification, type Friend, type PresenceStatus, type PublicUser, type RoomSnapshot } from '@l400/shared';
+import type { AppNotification, Friend, PresenceStatus, PublicUser, RoomSnapshot } from '@l400/shared';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import { client, isGuest, relationOf, RequestError, social, toast, useApp, useSocial } from '@l400/client/net';
-import { badgeName, useBusy } from '@l400/client/ui';
-import { Avatar, errorText, isolate, ltr, Modal } from './ui';
+import { ago, describeNote, useBusy } from '@l400/client/ui';
+import { Avatar, isolate, Modal } from './ui';
 
 export { useBusy };
 
@@ -56,18 +56,6 @@ export function FriendRow({ f, children }: { f: Friend | { user: PublicUser; sta
 // Notifications (D37)
 // ---------------------------------------------------------------------------
 
-function ago(iso: string, lang: string): string {
-  const s = (Date.parse(iso) - Date.now()) / 1000;
-  const rtf = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' });
-  const a = Math.abs(s);
-  if (a < 60) return rtf.format(0, 'second');
-  if (a < 3600) return rtf.format(Math.round(s / 60), 'minute');
-  if (a < 86_400) return rtf.format(Math.round(s / 3600), 'hour');
-  return rtf.format(Math.round(s / 86_400), 'day');
-}
-
-const ICON: Partial<Record<AppNotification['kind'], string>> = { levelUp: '⭐', welcome: '👋', achievement: '🏅' };
-
 /**
  * One notification: who, what, when — and its buttons (accept, join, watch).
  * `onDone` runs when a button leaves the page (join / watch); an answered request simply leaves the list.
@@ -81,72 +69,37 @@ function NoteItem({ n, fresh = false, onDone }: { n: AppNotification; fresh?: bo
     onDone?.();
     nav(path);
   };
-  const who = n.kind === 'friendRequest' || n.kind === 'roomInvite' || n.kind === 'gameInvite' ? n.from : n.kind === 'friendAccepted' ? n.by : null;
-  const name = who ? isolate(who.displayName) : '';
-  let text = '';
+  const { text, who, icon, action } = describeNote(n, t);
   let actions: ReactNode = null;
-  let icon = ICON[n.kind] ?? '🔔';
-  switch (n.kind) {
-    case 'friendRequest':
-      text = t('notify.friendRequest', { name });
-      actions = (
-        <>
-          <button className="btn btn-primary !px-3 !py-1 text-sm" disabled={busy} onClick={() => void run(() => social.accept(n.from.id))} data-testid="note-accept">
-            ✔ {t('friends.accept')}
-          </button>
-          <button className="btn btn-ghost !px-3 !py-1 text-sm" disabled={busy} onClick={() => void run(() => social.reject(n.from.id))} aria-label={t('friends.reject')} data-testid="note-reject">
-            ✕
-          </button>
-        </>
-      );
-      break;
-    case 'friendAccepted':
-      text = t('notify.friendAccepted', { name });
-      break;
-    case 'roomInvite':
-      text = t('notify.roomInvite', { name });
-      actions = (
-        <button className="btn btn-primary !px-3 !py-1 text-sm" onClick={() => go(`/join/${n.code}`)} data-testid="note-join">
-          ▶ {t('notify.join')}
+  if (action?.kind === 'answer')
+    actions = (
+      <>
+        <button className="btn btn-primary !px-3 !py-1 text-sm" disabled={busy} onClick={() => void run(() => social.accept(action.userId))} data-testid="note-accept">
+          ✔ {t('friends.accept')}
         </button>
-      );
-      break;
-    case 'gameInvite':
-      text = t('notify.gameInvite', { name });
-      actions = (
-        <button className="btn btn-primary !px-3 !py-1 text-sm" onClick={() => go(`/watch/${n.code}`)} data-testid="note-watch">
-          👁 {t('notify.watch')}
+        <button className="btn btn-ghost !px-3 !py-1 text-sm" disabled={busy} onClick={() => void run(() => social.reject(action.userId))} aria-label={t('friends.reject')} data-testid="note-reject">
+          ✕
         </button>
-      );
-      break;
-    case 'matchResult': {
-      const [mine, theirs] = n.team === 0 ? n.teamScores : [n.teamScores[1], n.teamScores[0]];
-      // mine first in reading order (both directions)
-      const score = `${mine} : ${theirs}`;
-      text = t(n.left ? 'notify.resultLeft' : `notify.result.${n.result}`, { score }) + (n.xp > 0 ? ` · ${t('notify.xp', { n: ltr(`+${n.xp}`) })}` : '');
-      icon = n.left ? '🚪' : n.result === 'win' ? '🏆' : n.result === 'tie' ? '🤝' : '🃏';
-      break;
-    }
-    case 'levelUp':
-      text = t('notify.levelUp', { n: n.level });
-      break;
-    case 'welcome':
-      text = t(n.keptGuest ? 'notify.welcomeKept' : 'notify.welcome');
-      break;
-    case 'achievement': {
-      // D39: one notification per match lists the new badges — show the first, and how many more
-      const first = achievementById(n.ids[0] ?? '');
-      if (first) icon = first.icon;
-      const badge = first ? isolate(badgeName(t, first)) : '';
-      text = n.ids.length > 1 ? t('notify.achievementMore', { name: badge, n: n.ids.length - 1 }) : t('notify.achievement', { name: badge });
-      actions = (
-        <button className="btn btn-ghost !px-3 !py-1 text-sm" onClick={() => go('/me')} data-testid="note-badges">
-          🏅 {t('notify.seeBadges')}
-        </button>
-      );
-      break;
-    }
-  }
+      </>
+    );
+  else if (action?.kind === 'join')
+    actions = (
+      <button className="btn btn-primary !px-3 !py-1 text-sm" onClick={() => go(action.path)} data-testid="note-join">
+        ▶ {t('notify.join')}
+      </button>
+    );
+  else if (action?.kind === 'watch')
+    actions = (
+      <button className="btn btn-primary !px-3 !py-1 text-sm" onClick={() => go(action.path)} data-testid="note-watch">
+        👁 {t('notify.watch')}
+      </button>
+    );
+  else if (action?.kind === 'badges')
+    actions = (
+      <button className="btn btn-ghost !px-3 !py-1 text-sm" onClick={() => go(action.path)} data-testid="note-badges">
+        🏅 {t('notify.seeBadges')}
+      </button>
+    );
   return (
     <div className="flex items-start gap-3" data-testid="note" data-kind={n.kind}>
       {who ? (

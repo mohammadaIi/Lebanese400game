@@ -16,6 +16,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   type TextProps,
   type TextStyle,
   View,
@@ -194,11 +195,169 @@ export function ConnectionBanner() {
 // Controls
 // ---------------------------------------------------------------------------
 
-export function Toggle({ value, onChange, label, testID }: { value: boolean; onChange: (v: boolean) => void; label: string; testID?: string }) {
+export function Toggle({
+  value,
+  onChange,
+  label,
+  hint,
+  disabled = false,
+  testID,
+}: {
+  value: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  /** A line under the label saying what the switch does. */
+  hint?: string;
+  disabled?: boolean;
+  testID?: string;
+}) {
   return (
-    <View style={styles.row} testID={testID} dataSet={{ checked: value }}>
-      <Txt style={{ flexShrink: 1 }}>{label}</Txt>
-      <Switch value={value} onValueChange={onChange} trackColor={{ true: colors.gold, false: 'rgba(255,255,255,0.25)' }} thumbColor="#fff" />
+    <View style={[styles.row, disabled && { opacity: 0.5 }]} testID={testID} dataSet={{ checked: value, disabled }}>
+      <View style={{ flexShrink: 1 }}>
+        <Txt>{label}</Txt>
+        {hint ? (
+          <Txt size={12} color={colors.muted}>
+            {hint}
+          </Txt>
+        ) : null}
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        disabled={disabled}
+        accessibilityLabel={label}
+        trackColor={{ true: colors.gold, false: 'rgba(255,255,255,0.25)' }}
+        thumbColor="#fff"
+        testID={testID ? `${testID}-switch` : undefined}
+      />
+    </View>
+  );
+}
+
+/** Tabs across the top of a page or dialog (the web's gold pill on dark glass); `count` adds a red number. */
+export function Tabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+  label,
+  testID = (id) => `tab-${id}`,
+  small = false,
+  count,
+}: {
+  tabs: readonly T[];
+  value: T;
+  onChange: (v: T) => void;
+  label: (id: T) => string;
+  testID?: (id: T) => string;
+  small?: boolean;
+  count?: Partial<Record<T, number>>;
+}) {
+  return (
+    <View style={styles.tabs} accessibilityRole="tablist">
+      {tabs.map((id) => {
+        const on = id === value;
+        return (
+          <Pressable
+            key={id}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            onPress={() => onChange(id)}
+            style={[styles.tab, on && { backgroundColor: colors.gold }]}
+            testID={testID(id)}
+            dataSet={{ selected: on }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%' }}>
+              <Txt weight="bold" size={small ? 12 : 14} color={on ? '#1a1230' : 'rgba(255,255,255,0.85)'} numberOfLines={1} style={{ flexShrink: 1 }}>
+                {label(id)}
+              </Txt>
+              {(count?.[id] ?? 0) > 0 && (
+                <View style={[styles.count, { position: 'relative', top: 0, end: 0 }]} testID={`${testID(id)}-count`}>
+                  <Txt weight="black" size={11} style={{ lineHeight: 18, textAlign: 'center' }}>
+                    {count?.[id]}
+                  </Txt>
+                </View>
+              )}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** A red count bubble (unread notifications, requests waiting). */
+export function CountBadge({ n, testID, style }: { n: number; testID?: string; style?: StyleProp<ViewStyle> }) {
+  if (n <= 0) return null;
+  return (
+    <View style={[styles.count, style]} testID={testID} pointerEvents="none">
+      <Txt weight="black" size={11} style={{ lineHeight: 18, textAlign: 'center' }}>
+        {n > 99 ? '99+' : n}
+      </Txt>
+    </View>
+  );
+}
+
+/** A page's top row: back, a title, and buttons on the other side. */
+export function Header({ title, onBack, backTestID, right }: { title?: string; onBack?: () => void; backTestID?: string; right?: ReactNode }) {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.header}>
+      {onBack ? <Btn small label={`← ${t('auth.back')}`} onPress={onBack} testID={backTestID} /> : <View />}
+      {title ? (
+        <Txt weight="black" size={18} numberOfLines={1} style={{ flex: 1, textAlign: 'center' }}>
+          {title}
+        </Txt>
+      ) : (
+        <View style={{ flex: 1 }} />
+      )}
+      <View style={{ flexDirection: 'row', gap: 8 }}>{right}</View>
+    </View>
+  );
+}
+
+/** A text field in the web's style; `ltr` for emails, passwords and codes. */
+export function Field({ ltr = false, style, ...rest }: React.ComponentProps<typeof TextInput> & { ltr?: boolean }) {
+  const { i18n } = useTranslation();
+  const rtl = !ltr && i18n.language === 'ar';
+  return (
+    <TextInput
+      placeholderTextColor="rgba(255,255,255,0.4)"
+      autoCorrect={false}
+      {...rest}
+      style={[styles.input, { textAlign: rtl ? 'right' : 'left', writingDirection: rtl ? 'rtl' : 'ltr' }, style]}
+    />
+  );
+}
+
+/** A small rounded label. */
+export function Chip({ children, color = 'rgba(255,255,255,0.1)', textColor = colors.text, testID, dataSet }: { children: ReactNode; color?: string; textColor?: string; testID?: string; dataSet?: Record<string, string | number | boolean | undefined> }) {
+  return (
+    <View style={[styles.chip, { backgroundColor: color }]} testID={testID} dataSet={dataSet}>
+      <Txt weight="bold" size={12} color={textColor}>
+        {children}
+      </Txt>
+    </View>
+  );
+}
+
+/** Underlined text that acts as a link. */
+export function LinkText({ label, onPress, testID, size = 14 }: { label: string; onPress: () => void; testID?: string; size?: number }) {
+  return (
+    <Pressable accessibilityRole="link" onPress={onPress} testID={testID} hitSlop={8}>
+      <Txt size={size} color={colors.muted} style={{ textDecorationLine: 'underline' }}>
+        {label}
+      </Txt>
+    </Pressable>
+  );
+}
+
+/** Grey placeholder rows while something loads. */
+export function Skeleton({ rows = 3, height = 48 }: { rows?: number; height?: number }) {
+  return (
+    <View style={{ gap: 6 }}>
+      {Array.from({ length: rows }, (_, i) => (
+        <View key={i} style={{ height, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.05)' }} />
+      ))}
     </View>
   );
 }
@@ -266,6 +425,11 @@ export const styles = StyleSheet.create({
   toast: { borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8, maxWidth: 480 },
   connection: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(224,38,47,0.9)', paddingTop: 4, zIndex: 55, elevation: 55 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 },
+  tabs: { flexDirection: 'row', gap: 4, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.3)', padding: 4 },
+  tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 12, paddingVertical: 7, paddingHorizontal: 4 },
+  count: { position: 'absolute', top: -6, end: -6, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 4, backgroundColor: colors['uno-red'] },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 },
+  chip: { alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 2 },
   choice: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   input: {
     borderRadius: 14,

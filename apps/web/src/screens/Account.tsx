@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { SettingsButton } from '../App';
 import { errorText } from '../hud/ui';
-import { api, RequestError, toast, useApp } from '@l400/client/net';
+import { api, authProblem, RequestError, toast, useApp } from '@l400/client/net';
 import { AuthProblem, finishSignIn, setNewPassword, supabase, takeReturn } from '../net/auth';
 import { Logo } from './Welcome';
 
@@ -88,10 +88,16 @@ export function AuthCallback() {
         const params = new URLSearchParams(location.search);
         const error = params.get('error_description') ?? new URLSearchParams(location.hash.slice(1)).get('error_description');
         if (error) throw new AuthProblem('errors.generic');
+        // the link's code could not be used here (e.g. a confirmation link opened on another device): say why
+        const { error: linkError } = await supabase.auth.initialize();
+        if (linkError) throw authProblem(linkError);
         await finishSignIn();
         nav(takeReturn(), { replace: true });
       } catch (err) {
-        toast(t(err instanceof AuthProblem ? err.key : 'errors.generic'), 'error');
+        const key = err instanceof AuthProblem ? err.key : 'errors.generic';
+        // a confirmed email is good news: the player just signs in
+        if (key === 'auth.confirmedSignIn') toast(t(key), 'info', 8000);
+        else toast(t(key), 'error');
         nav('/', { replace: true });
       }
     })();

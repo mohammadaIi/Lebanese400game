@@ -129,6 +129,8 @@ export const en = {
     badEmail: 'Enter a valid email',
     confirmFirst: 'Confirm your email first (check your inbox)',
     tooMany: 'Too many attempts — try again in a few minutes',
+    confirmedSignIn: 'Your email is confirmed — sign in to continue.',
+    resetOtherDevice: 'Open the reset link on the device where you asked for it, or ask for a new one there.',
     signingIn: 'Signing you in…',
     back: 'Back',
     signOut: 'Sign out',

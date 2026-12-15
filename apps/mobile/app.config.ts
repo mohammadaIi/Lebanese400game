@@ -41,7 +41,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'android.permission.VIBRATE',
     ],
   },
-  // the name under the icon: «٤٠٠ اللبنانية» on Arabic iPhones
+  // the name under the icon («٤٠٠ اللبنانية» on Arabic phones) and the photo picker's note
   locales: { ar: './locales/ar.json', en: './locales/en.json' },
   web: { bundler: 'metro', output: 'single', backgroundColor: '#1a1230', name: 'Lebanese 400' },
   // app updates over the air come later (EAS Update, Phase 6c / 8); reloading for a language change works without them
@@ -54,6 +54,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-video', { supportsBackgroundPlayback: false, supportsPictureInPicture: false }],
     'expo-screen-orientation',
     'expo-localization',
+    // D50: the profile photo comes from the phone's own photo picker — no camera, microphone or storage access
+    [
+      'expo-image-picker',
+      { photosPermission: 'Choose a photo for your player profile.', cameraPermission: false, microphonePermission: false },
+    ],
     [
       'expo-build-properties',
       { android: { buildArchs: ['arm64-v8a', 'armeabi-v7a'], ...(testBuild && { usesCleartextTraffic: true }) } },

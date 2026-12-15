@@ -1,6 +1,6 @@
 /**
- * The app's frame: start-up (storage, server, language, sounds), the Cairo
- * font, screens, toasts and the connection banner. Phones play upright,
+ * The app's frame: start-up (storage, server, sign-in, language, sounds), the
+ * Cairo font, screens, notification pop-ups, toasts and the connection banner. Phones play upright,
  * tablets turn freely; coming back to the app reconnects at once (D47).
  */
 import '../src/boot';
@@ -9,7 +9,7 @@ import { Cairo_400Regular } from '@expo-google-fonts/cairo/400Regular';
 import { Cairo_700Bold } from '@expo-google-fonts/cairo/700Bold';
 import { Cairo_900Black } from '@expo-google-fonts/cairo/900Black';
 import { useFonts } from '@expo-google-fonts/cairo/useFonts';
-import { client } from '@l400/client/net';
+import { client, useApp } from '@l400/client/net';
 import { Stack } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SplashScreen from 'expo-splash-screen';
@@ -19,6 +19,7 @@ import { AppState, Dimensions, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { sound } from '../src/sound';
 import { ConnectionBanner, Toasts } from '../src/ui/kit';
+import { NotePopups } from '../src/ui/social';
 import { colors } from '../src/ui/theme';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -47,6 +48,7 @@ function usePhoneBehaviour(): void {
 
 export default function RootLayout() {
   const [loaded, error] = useFonts(FONTS);
+  const signedIn = useApp((s) => !!s.session);
   usePhoneBehaviour();
   useEffect(() => {
     if (loaded || error) void SplashScreen.hideAsync().catch(() => {});
@@ -58,6 +60,7 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: colors['night-900'] } }}>
         <Stack.Screen name="room/[code]" options={{ gestureEnabled: false }} />
       </Stack>
+      {signedIn && <NotePopups />}
       <Toasts />
       <ConnectionBanner />
     </SafeAreaProvider>

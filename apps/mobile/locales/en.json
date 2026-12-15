@@ -1,4 +1,4 @@
 {
-  "ios": { "CFBundleDisplayName": "Lebanese 400" },
+  "ios": { "CFBundleDisplayName": "Lebanese 400", "NSPhotoLibraryUsageDescription": "Choose a photo for your player profile." },
   "android": { "app_name": "Lebanese 400" }
 }
