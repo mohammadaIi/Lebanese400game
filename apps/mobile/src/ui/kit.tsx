@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import {
   Image,
   Modal as RNModal,
+  Platform,
   Pressable,
   type PressableProps,
   ScrollView,
@@ -228,6 +229,8 @@ export function Toggle({
         accessibilityLabel={label}
         trackColor={{ true: colors.gold, false: 'rgba(255,255,255,0.25)' }}
         thumbColor="#fff"
+        // react-native-web colours an "on" knob with its own prop (teal unless given)
+        {...(Platform.OS === 'web' ? ({ activeThumbColor: '#fff' } as object) : null)}
         testID={testID ? `${testID}-switch` : undefined}
       />
     </View>

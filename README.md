@@ -49,13 +49,26 @@ on the server, so they apply on every device at once:
 | ![Privacy settings, Arabic](docs/screenshots/settings-privacy-ar.jpg) | ![Notification settings](docs/screenshots/settings-notify.jpg) | ![Hidden from the rankings, Arabic](docs/screenshots/rankings-hidden-ar.jpg) |
 
 Android and iPhone app (Phase 6a, D44–D48): one Expo / React Native app with the same 3D table, sounds and
-stickers, playing in the same rooms as web players. Guests can create, join and watch rooms; accounts and social
-come in 6b. The pictures are from the app's browser preview, which the end-to-end checks drive; no real phone
-has been tested yet:
+stickers, playing in the same rooms as web players. Guests can create, join and watch rooms. The pictures are
+from the app's browser preview, which the end-to-end checks drive; no real phone has been tested yet:
 
 | Lobby (Arabic) | Match (Arabic) | Match end (Arabic) | Host restarted |
 |---|---|---|---|
 | ![App lobby, Arabic](docs/screenshots/app-lobby-ar.jpg) | ![App table, Arabic](docs/screenshots/app-table-ar.jpg) | ![App match end, Arabic](docs/screenshots/app-match-end-ar.jpg) | ![App after the host restarted](docs/screenshots/app-restart.jpg) |
+
+Accounts and social in the app (Phase 6b, D49–D51): sign in with email, Google or Apple (Google and Apple open in
+the phone's own sign-in sheet), a username, profile with photo or character, badges, friends with live status, the
+bell with pop-ups, invitations both ways with web players, rankings, and the four Settings tabs — all on the same
+accounts as the web. Notifications to a closed app (push) and links that open the app come in 6c. Again from the
+app's browser preview:
+
+| Sign in (Arabic) | Profile and badges (Arabic) | Privacy settings (Arabic) |
+|---|---|---|
+| ![App sign in, Arabic](docs/screenshots/app-welcome-ar.jpg) | ![App profile and badges, Arabic](docs/screenshots/app-profile-ar.jpg) | ![App privacy settings, Arabic](docs/screenshots/app-settings-privacy-ar.jpg) |
+
+| Friend request from a web player | Friends | Invited into a web player's room |
+|---|---|---|
+| ![App friend request pop-up, Arabic](docs/screenshots/app-friend-request-ar.jpg) | ![App friends, Arabic](docs/screenshots/app-friends-ar.jpg) | ![App seated in a web player's room, Arabic](docs/screenshots/app-invited-lobby-ar.jpg) |
 
 ## Repository layout
 
