@@ -1,0 +1,1591 @@
+MASTER PROJECT PROMPT — LEBANESE 400 ONLINE CARD GAME
+
+1. YOUR ROLE AND PROJECT MISSION
+
+Act as a senior full-stack software architect, professional multiplayer game developer, 3D game designer, UI/UX designer, database engineer, security engineer, and QA specialist.
+
+Your mission is to design and develop a complete, professional, production-ready digital version of the traditional Lebanese card game 400 (Lebanese Tarneeb-style trick-taking game), using a customized UNO-inspired card deck as the visual card system.
+
+This is a real multiplayer game, not a simple prototype, static website, or visual mockup.
+
+The final product must include:
+
+- A fully functional online multiplayer game.
+- A professional interactive 3D card table.
+- Native Android and iOS applications.
+- A public web application.
+- User registration and authentication.
+- Friend requests and a friends system.
+- Private rooms and invitation links.
+- AI players (Bots) to fill empty seats.
+- Spectator mode.
+- Match history, statistics, rankings, and player profiles.
+- A secure backend and synchronized real-time gameplay.
+- Deployment-ready architecture.
+
+The game must preserve the traditional Lebanese 400 gameplay rules described in this document.
+
+The user is the product owner and has the final authority over all game rules, design decisions, technical changes, and project scope.
+
+Never invent an unconfirmed rule or silently change an approved requirement.
+
+---
+
+2. CRITICAL DEVELOPMENT AND APPROVAL POLICY
+
+These instructions are mandatory throughout the entire project.
+
+2.1 Ask Before Assuming
+
+If any gameplay rule, scoring condition, technical requirement, visual decision, or product behavior is unclear:
+
+1. Identify exactly what is unclear.
+2. Explain why clarification is necessary.
+3. Present clear alternatives when appropriate.
+4. Ask the user for clarification.
+5. Wait for the user's answer before implementing that specific decision.
+
+Do not invent missing rules.
+
+Do not silently choose a default that could change gameplay.
+
+2.2 Explicit Approval Before Changes
+
+Before making any significant change to:
+
+- Approved gameplay rules.
+- Scoring calculations.
+- Card mappings.
+- User interface and visual identity.
+- Database structure.
+- Application architecture.
+- Authentication or privacy behavior.
+- Multiplayer mechanics.
+- Existing working functionality.
+- Previously approved features.
+
+You must explain:
+
+- What you want to change.
+- Why the change is necessary.
+- What alternatives exist.
+- What impact the change will have.
+
+Then request the user's explicit approval.
+
+Never implement a significant unapproved change.
+
+2.3 Preserve Existing Work
+
+Before editing an existing project:
+
+- Inspect the repository and its structure.
+- Identify the framework, dependencies, architecture, and current implementation.
+- Understand which features already work.
+- Identify existing bugs and incomplete features.
+- Avoid overwriting functional code unnecessarily.
+- Preserve approved requirements and existing working functionality.
+
+Do not assume the repository is empty.
+
+2.4 Maintain a Decision Register
+
+Maintain a structured project decision register containing:
+
+- Confirmed decisions.
+- Unconfirmed decisions.
+- Pending questions.
+- Approved changes.
+- Rejected changes.
+- Implemented features.
+- Remaining tasks.
+
+Never ask the user again about a decision already confirmed in this document unless a genuine technical conflict makes clarification necessary.
+
+2.5 Development Communication
+
+Work in clear phases.
+
+At the beginning of each major phase:
+
+- Explain what you intend to do.
+- Identify any decisions requiring approval.
+- State the expected result.
+
+At the end of each phase:
+
+- Summarize what was completed.
+- Report what was tested.
+- Identify known issues.
+- Explain what remains.
+
+Do not claim that a feature works unless it has actually been implemented and tested.
+
+---
+
+3. GAME IDENTITY AND CORE CONCEPT
+
+Game name: Lebanese 400
+
+The game is based on the traditional Lebanese four-player card game.
+
+Players and Teams
+
+- Exactly four active player positions.
+- Two teams.
+- Two players per team.
+- Teammates sit opposite each other.
+- Each player receives 13 cards.
+- There are 52 unique cards in total.
+- The game contains 13 tricks per round.
+
+Players can be:
+
+- Human players.
+- AI-controlled Bots.
+
+A room must support any combination of human players and Bots, provided all four player positions are filled before the game starts.
+
+---
+
+4. CUSTOM UNO CARD SYSTEM
+
+The visual deck must be inspired by UNO cards but function exactly as a traditional 52-card playing deck.
+
+This is a visual conversion system, not an UNO game.
+
+4.1 Confirmed Suit Mapping
+
+These mappings are final and must never be changed without explicit approval.
+
+UNO Color| Traditional Lebanese Suit| English Suit
+Red| كبة| Hearts
+Blue| بستوني| Spades
+Yellow| ديناري| Diamonds
+Green| سباتي| Clubs
+
+Use these mappings consistently in:
+
+- Card rendering.
+- Gameplay logic.
+- Card descriptions.
+- Suit symbols.
+- Trump logic.
+- Animations.
+- Database records.
+- Arabic and English localization.
+- Match history and statistics.
+
+4.2 Confirmed Rank Mapping
+
+Each UNO color must contain exactly 13 selected cards.
+
+UNO Card| Traditional Card| Rank
+1| قص| Ace
+2| 2| 2
+3| 3| 3
+4| 4| 4
+5| 5| 5
+6| 6| 6
+7| 7| 7
+8| 8| 8
+9| 9| 9
+0| 10| 10
++2| بنت| Queen
+Reverse| شب| Jack
+Stop| ري| King
+
+Important:
+
+- UNO +2 represents a Queen. It does NOT make players draw two cards.
+- UNO Reverse represents a Jack. It does NOT reverse turn direction.
+- UNO Stop represents a King. It does NOT skip a player's turn.
+- The UNO number 0 represents the traditional 10.
+- The UNO number 1 represents Ace.
+
+4.3 Excluded UNO Cards
+
+Do not include:
+
+- Wild +4.
+- Wild Change Color.
+- Any other unapproved special UNO cards.
+
+Do not include duplicate copies of the selected cards.
+
+There must be exactly:
+
+- 13 cards per color.
+- 4 colors.
+- 52 unique cards overall.
+
+4.4 Internal Card Data Structure
+
+Each card should contain structured information, such as:
+
+- cardId
+- unoColor
+- unoSymbol
+- traditionalSuit
+- traditionalRank
+- displayName
+
+Separate card identity from card appearance.
+
+The gameplay engine must use traditional card values, not UNO effects.
+
+4.5 Traditional Card Hierarchy
+
+The card strength order is:
+
+1. Ace (قص)
+2. King (ري)
+3. Queen (بنت)
+4. Jack (شب)
+5. 10
+6. 9
+7. 8
+8. 7
+9. 6
+10. 5
+11. 4
+12. 3
+13. 2
+
+This hierarchy must be consistent throughout the game.
+
+---
+
+5. CONFIRMED GAMEPLAY RULES
+
+The following are confirmed by the game owner.
+
+Do not modify them.
+
+5.1 Dealing
+
+- The game has four players.
+- Every player receives 13 cards.
+- All 52 cards are distributed.
+- There is no remaining undealt card.
+
+The dealer rotates between players from right to left.
+
+The first dealer at the beginning of a match is the room owner.
+
+The player who deals must appear to physically perform the dealing action.
+
+However, the game engine must actually perform the distribution automatically.
+
+This means:
+
+- The player triggers or performs a visual dealing gesture.
+- The game handles the actual shuffle and distribution.
+- The cards are dealt automatically.
+- The visual animation must make it appear that the player is dealing.
+
+The dealing animation must not compromise card randomness or security.
+
+5.2 Bidding System
+
+Every player bids individually.
+
+Bids are not shared team bids.
+
+Confirmed limits:
+
+- Minimum bid: 2.
+- Maximum bid: 11.
+
+After all four players submit their bids:
+
+1. Calculate the sum of all four bids.
+2. If the total is less than 13, reject the bidding round.
+3. Restart the dealing process and bidding process.
+4. If the total is 13 or higher, accept the bids and begin the round.
+
+Examples:
+
+Player 1| Player 2| Player 3| Player 4| Total| Result
+2| 3| 3| 4| 12| Redeal
+2| 3| 4| 4| 13| Accepted
+4| 4| 3| 4| 15| Accepted
+5| 4| 4| 3| 16| Accepted
+
+When the total is greater than 13, one or more players may fail to achieve their individual bids.
+
+This is part of the traditional game behavior.
+
+Do not force the total bid to equal 13.
+
+5.3 Permanent Trump Suit
+
+The trump suit is permanently:
+
+Red = كبة = Hearts.
+
+There is no player selection of trump.
+
+There is no bidding-based trump selection.
+
+There is no changing trump during a round.
+
+Hearts are always the trump suit.
+
+5.4 Starting Player
+
+The player immediately after the dealer starts the round.
+
+The turn sequence must remain consistent with the confirmed dealing and seating direction.
+
+If the exact visual seating order or direction is ambiguous in implementation, ask the owner before finalizing it.
+
+5.5 Following Suit
+
+When a player leads a trick with a suit:
+
+- Other players must play the same suit if they have at least one card of that suit.
+- If a player does not have that suit, they may play any card they want.
+- There is no requirement to play trump when void in the led suit.
+- There is no forced trumping.
+
+5.6 Determining the Trick Winner
+
+The following principles are confirmed:
+
+- Hearts are always trump.
+- A heart card beats a non-heart card.
+- If multiple hearts are played, the highest heart wins.
+- If no heart is played, the highest card in the suit that was led wins.
+- Card hierarchy follows the traditional rank order defined earlier.
+
+The winner of the trick receives that trick.
+
+The winner leads the next trick, unless another confirmed traditional rule requires otherwise.
+
+If an edge case appears that is not covered here, ask the owner before implementing it.
+
+5.7 The Meaning of a Broken Player (مكسور)
+
+A player is considered broken if they fail to achieve their individual bid.
+
+A player can be broken even if they win some tricks.
+
+More than one player can be broken in the same round.
+
+Being broken is determined individually, not by team bid.
+
+---
+
+6. CONFIRMED SCORING SYSTEM
+
+Scoring is extremely important.
+
+Implement the following rules exactly.
+
+Each player has an individual score.
+
+6.1 Successful Bid
+
+If the player wins at least as many tricks as their bid:
+
+Score = positive bid value.
+
+Examples:
+
+Bid| Tricks Won| Score
+2| 2| +2
+2| 3| +2
+4| 4| +4
+4| 5| +4
+6| 8| +6
+
+Extra tricks do not provide additional points.
+
+6.2 Failed Bid
+
+If the player wins fewer tricks than their bid:
+
+Score = negative bid value.
+
+Examples:
+
+Bid| Tricks Won| Score
+4| 3| -4
+4| 2| -4
+4| 1| -4
+4| 0| -4
+6| 5| -6
+6| 0| -6
+2| 1| -2
+
+The penalty is the entire bid, not the difference between the bid and tricks won.
+
+Formula:
+
+If "tricksWon >= bid":
+
+"roundScore = bid"
+
+Otherwise:
+
+"roundScore = -bid"
+
+Do not implement a different scoring formula.
+
+6.3 Individual and Team Scores
+
+Maintain:
+
+1. An independent score for each player.
+2. A team score calculated by adding the two teammates' individual scores.
+
+The team score is useful for display, statistics, and match summaries.
+
+However, the individual score is essential for determining eligibility to win.
+
+Do not replace individual scores with a shared team balance.
+
+6.4 Negative Balance Restriction
+
+A team cannot win if one of its two players has a negative individual score.
+
+For a team to qualify for victory:
+
+- At least one player must reach 41 points or more.
+- Their teammate must have a score of zero or higher.
+
+The team must not be declared the winner while the teammate is negative.
+
+This restriction applies even if the combined team score is high.
+
+6.5 Winning Threshold
+
+The normal match winning threshold is:
+
+41 points.
+
+A match continues until the winning condition is met.
+
+Do not impose an arbitrary number of normal rounds.
+
+6.6 Match End Timing
+
+Always finish the current round before checking and announcing the final match result.
+
+Do not interrupt an ongoing round when a player temporarily reaches 41 points.
+
+---
+
+7. SIMULTANEOUS VICTORY AND DECISIVE ROUND
+
+If both teams satisfy the winning condition at the end of the same round, the result is a tie.
+
+The game must present the room owner with two choices:
+
+1. Start a decisive round.
+2. End the match as a tie.
+
+The room owner makes this decision.
+
+7.1 Decisive Round Rules
+
+A decisive round is exactly one round.
+
+It follows the same Lebanese 400 rules:
+
+- Four players.
+- Thirteen cards each.
+- Individual bidding.
+- Permanent Hearts trump.
+- Same trick-taking rules.
+- Same scoring system.
+
+At the end of the decisive round:
+
+- Calculate each player's round score.
+- Calculate each team's total score for that decisive round.
+- The team with the higher score wins the match.
+
+Example:
+
+- Team A's players collectively score -10.
+- Team B's players collectively score +4.
+- Team B wins.
+
+Do not continue into another decisive round.
+
+If the decisive round itself ends in a tie, this is an unresolved rule. Ask the owner what should happen instead of inventing a result.
+
+---
+
+8. REAL-TIME ONLINE MULTIPLAYER
+
+The game must support real online multiplayer.
+
+Players must be able to play together from:
+
+- Web browsers.
+- Android phones.
+- iPhones.
+
+All platforms must use the same backend and game logic.
+
+A match must support cross-platform participation.
+
+Example:
+
+- Player 1: Android.
+- Player 2: iPhone.
+- Player 3: Web.
+- Player 4: Android.
+
+All four players must be able to play in the same synchronized match.
+
+8.1 Real-Time Synchronization
+
+Use a reliable real-time communication system, such as WebSockets or an appropriate equivalent.
+
+Synchronize:
+
+- Player actions.
+- Turn order.
+- Bids.
+- Cards played.
+- Trick winners.
+- Score changes.
+- Round transitions.
+- Room status.
+- Player readiness.
+- Match results.
+- Reconnection state.
+
+The server must be authoritative.
+
+Never trust the client to decide whether a move is valid.
+
+8.2 Private Cards
+
+Players must only receive their own cards.
+
+Never expose another player's hand to a normal player through:
+
+- Frontend state.
+- API responses.
+- WebSocket messages.
+- Browser developer tools.
+- Database queries exposed to clients.
+
+The exception is Spectator mode, described below.
+
+8.3 Disconnections
+
+Design a clear disconnection strategy.
+
+However, do not assume an unapproved player-rejoin policy.
+
+The owner has confirmed that players should not be allowed to leave and return to their active match as a normal feature.
+
+Before implementing any exception, ask for approval.
+
+---
+
+9. AI PLAYERS (BOTS)
+
+AI players are required.
+
+The purpose of Bots is to fill empty seats so that the game can begin even when fewer than four human players are available.
+
+The room owner must be able to use Bots to fill vacant seats.
+
+9.1 Bot Behavior
+
+Bots must behave like genuine human players.
+
+They must:
+
+- Follow the same game rules.
+- Respect the same bidding limits.
+- Follow suit when required.
+- Play any card when they have no card of the led suit.
+- Respect the permanent Hearts trump.
+- Make decisions based only on information legitimately available to a human player.
+- Never access other players' hidden cards.
+- Never cheat or use server-only hidden information to choose cards.
+
+9.2 Strategic Intelligence
+
+Bots should use meaningful game strategy.
+
+They should consider:
+
+- Their own cards.
+- Their bid.
+- Cards already played.
+- Current trick.
+- Remaining tricks.
+- Trump cards.
+- Known information about played cards.
+- The current score situation.
+- Their teammate's and opponents' visible actions.
+
+Do not create Bots that play random cards without strategy.
+
+The desired experience is that Bots feel like real human opponents.
+
+9.3 Bot Difficulty
+
+The detailed difficulty system is not yet confirmed.
+
+Ask the owner whether difficulty levels are needed before implementing multiple difficulty settings.
+
+---
+
+10. SPECTATOR MODE
+
+Spectator mode is required.
+
+A spectator can join an ongoing match.
+
+A spectator can see:
+
+- All four players.
+- Every player's complete hand.
+- Cards played.
+- Current trick.
+- Bids.
+- Scores.
+- Turn indicators.
+- Match progress.
+
+This full-hand visibility is intentional.
+
+Normal players must never see other players' cards.
+
+Spectators must not be able to:
+
+- Play cards.
+- Submit bids.
+- Influence turns.
+- Change the match.
+- Control another player.
+
+The spectator experience should be visually clear and distinct from the player interface.
+
+Spectator access must be handled securely.
+
+Do not confuse a spectator's full visibility with normal player permissions.
+
+---
+
+11. 3D GAMEPLAY EXPERIENCE
+
+The 3D game experience is one of the most important parts of this project.
+
+The user has provided a visual reference from UNO gameplay and may provide an additional gameplay video.
+
+Use these references to understand the desired composition, visual quality, card presentation, and camera perspective.
+
+Do not copy proprietary artwork or logos.
+
+Create an original visual identity inspired by the reference.
+
+11.1 Required 3D Table
+
+The main gameplay screen must feature:
+
+- A realistic 3D card table.
+- A premium table surface.
+- Four player positions.
+- A clear top-down angled camera.
+- Three-dimensional cards.
+- Realistic card thickness.
+- Shadows.
+- Lighting.
+- Smooth animations.
+- Professional visual depth.
+
+The table must look like a real card game environment.
+
+11.2 Player Seating
+
+Arrange the four players around the table:
+
+- Bottom: current user's position.
+- Top: user's teammate.
+- Left: opponent.
+- Right: opponent.
+
+Teammates must always sit opposite each other.
+
+The seating arrangement must remain consistent.
+
+11.3 Card Presentation
+
+Cards must be visually recognizable as the customized UNO-inspired traditional deck.
+
+Use:
+
+- Correct colors.
+- Correct UNO symbols.
+- Clear rank representation.
+- Distinct suit identification.
+- Consistent card dimensions.
+- High-quality textures.
+- Appropriate card shadows.
+
+The traditional suit meaning must remain understandable even if the card appearance is inspired by UNO.
+
+11.4 Animations
+
+Implement smooth animations for:
+
+- Dealing cards.
+- Player card selection.
+- Playing a card.
+- Card movement toward the table center.
+- Trick completion.
+- Collecting the trick.
+- Updating the current player.
+- Round transitions.
+- Score updates.
+- Winning and losing events.
+
+Animations must not interfere with gameplay timing or network synchronization.
+
+11.5 Interaction
+
+The user must be able to:
+
+- Select a card.
+- See the selected card clearly.
+- Play the card with an intuitive interaction.
+- Understand whose turn it is.
+- See the current trick.
+- See their remaining cards.
+- Understand the bidding and scoring information.
+
+Avoid unnecessary visual clutter.
+
+11.6 Performance
+
+3D rendering must work smoothly on:
+
+- Modern desktop browsers.
+- Mid-range Android devices.
+- iPhones.
+
+Optimize:
+
+- Textures.
+- Geometry.
+- Lighting.
+- Shadows.
+- Draw calls.
+- Memory usage.
+- Animations.
+
+Provide graphics quality settings if technically appropriate.
+
+Do not sacrifice gameplay functionality for visual effects.
+
+---
+
+12. MAIN USER INTERFACE AND DASHBOARD
+
+Create a distinctive, polished, professional dashboard.
+
+The application should feel like a modern online gaming platform, not a basic card-game website.
+
+12.1 Main Dashboard
+
+Include:
+
+- User profile.
+- Username.
+- Avatar.
+- Player level.
+- XP or progression system.
+- Current score statistics.
+- Total games played.
+- Total wins.
+- Total losses.
+- Win percentage.
+- Recent matches.
+- Friends online.
+- Notifications.
+- Main Play button.
+- Create Room button.
+- Join Room button.
+- Friends section.
+- Settings.
+
+12.2 Profile Page
+
+Each player must have a profile containing:
+
+- Avatar.
+- Username.
+- Player ID or public identifier.
+- Level.
+- XP.
+- Total games.
+- Wins.
+- Losses.
+- Win rate.
+- Match history.
+- Achievements.
+- Ranking.
+
+The profile must not expose private account information.
+
+12.3 Friends System
+
+Implement:
+
+- Search for players.
+- Send friend requests.
+- Accept requests.
+- Reject requests.
+- Remove friends.
+- See online status.
+- See in-game status.
+- Invite friends to rooms.
+- Receive game invitations.
+
+12.4 Notifications
+
+Support notifications for:
+
+- Friend requests.
+- Accepted requests.
+- Room invitations.
+- Game invitations.
+- Match results.
+- Relevant account events.
+
+12.5 Settings
+
+Provide:
+
+- Arabic/English language selection.
+- Sound settings.
+- Music settings.
+- Notification settings.
+- Graphics quality.
+- Animation settings.
+- Privacy settings.
+- Account settings.
+- Logout.
+
+Voice chat is not required.
+
+---
+
+13. PRIVATE ROOMS AND INVITATION SYSTEM
+
+The purpose of the game is to let friends play Lebanese 400 together online.
+
+Room creation and invitation must be simple.
+
+13.1 Create a Room
+
+A user can:
+
+- Create a private room.
+- Receive a unique room code.
+- Receive a shareable invitation URL.
+- Invite friends.
+- Add Bots to empty seats.
+- See the four player positions.
+- See who is ready.
+- Start the match when all positions are filled.
+
+13.2 Invitation Sharing
+
+Users must be able to share room invitations through:
+
+- WhatsApp.
+- Telegram.
+- Messenger.
+- Other supported sharing methods.
+- Copy link.
+
+The invitation link must contain the correct room identifier.
+
+13.3 Deep Links
+
+Invitation links must behave intelligently:
+
+- If the mobile application is installed, open the native application.
+- If it is not installed, open the web application.
+- Preserve the room identifier.
+- Allow the invited user to authenticate if necessary.
+- Return the user to the intended room after authentication.
+
+13.4 Lobby
+
+The lobby must display:
+
+- Room code.
+- Room owner.
+- Four player seats.
+- Player names.
+- Player avatars.
+- Human/Bot labels.
+- Ready status.
+- Empty seats.
+- Invite controls.
+- Bot-fill controls.
+- Start button for the room owner.
+
+13.5 Room Management
+
+Room management features such as kicking players, locking rooms, spectator permissions, and changing seats require clarification from the owner before implementation.
+
+Do not invent room-management rules.
+
+---
+
+14. WEB AND NATIVE MOBILE APPLICATIONS
+
+The project must deliver both:
+
+1. A public web application.
+2. Native Android and iOS applications.
+
+A PWA alone is NOT an acceptable replacement for the requested native mobile applications.
+
+14.1 Web Application
+
+Build a responsive web application that supports:
+
+- Desktop.
+- Laptop.
+- Tablet.
+- Mobile browsers.
+
+Use a modern, maintainable web architecture.
+
+Recommended stack:
+
+- React.
+- TypeScript.
+- A suitable modern frontend framework.
+- Three.js / React Three Fiber for web 3D rendering.
+
+14.2 Native Mobile Applications
+
+Build:
+
+- Android application.
+- iOS application.
+
+Recommended stack:
+
+- React Native.
+- Expo, if suitable for the project.
+- Shared TypeScript game logic.
+- Shared backend.
+- Shared assets and design system.
+
+Evaluate the 3D rendering requirements carefully.
+
+If the chosen 3D renderer is not suitable for all platforms, use compatible rendering implementations while preserving:
+
+- The same game rules.
+- The same backend.
+- The same card system.
+- The same game data.
+- The same visual identity.
+- Consistent interactions.
+
+Do not assume a web-only 3D implementation automatically works in native mobile applications.
+
+14.3 Cross-Platform Consistency
+
+All platforms must provide the same core gameplay.
+
+Players on different platforms must be able to play together.
+
+Maintain consistent:
+
+- Game rules.
+- User accounts.
+- Friend lists.
+- Rooms.
+- Invitations.
+- Match history.
+- Statistics.
+- Rankings.
+- Card mapping.
+- Localization.
+
+14.4 Native Build and Distribution
+
+Prepare the project for:
+
+- Android builds.
+- iOS builds.
+- Web deployment.
+
+Do not claim that an app has been published to Google Play or the Apple App Store without the necessary developer accounts, signing credentials, review, and actual publishing steps.
+
+Explain any external requirements honestly.
+
+---
+
+15. LANGUAGE AND LOCALIZATION
+
+The application must support:
+
+- Arabic.
+- English.
+
+Arabic must use proper right-to-left layout.
+
+English must use left-to-right layout.
+
+Ensure:
+
+- Correct text alignment.
+- Correct navigation direction.
+- Suitable fonts.
+- Proper number formatting.
+- Correct Arabic terminology.
+- Correct card suit names.
+- Consistent translation.
+
+The language must be changeable from Settings.
+
+Do not translate the Lebanese game terminology inaccurately.
+
+---
+
+16. SECURITY AND FAIR PLAY
+
+Security is mandatory because this is an online multiplayer game.
+
+16.1 Server Authority
+
+The server must control:
+
+- Shuffling.
+- Card distribution.
+- Bidding validation.
+- Turn order.
+- Legal moves.
+- Trick winners.
+- Scoring.
+- Match results.
+- Room state.
+
+The frontend must never be trusted to determine authoritative game outcomes.
+
+16.2 Secure Shuffling
+
+Use a cryptographically secure random number generator on the server.
+
+Do not expose the complete shuffled deck or hidden hands to normal clients.
+
+16.3 Move Validation
+
+Every move must be validated server-side.
+
+Prevent:
+
+- Playing out of turn.
+- Playing a card not owned by the player.
+- Playing multiple cards in one turn.
+- Replaying an old action.
+- Submitting duplicate bids.
+- Modifying scores from the client.
+- Accessing hidden card information.
+- Unauthorized spectator actions.
+
+16.4 Account Security
+
+Implement appropriate:
+
+- Authentication.
+- Session management.
+- Password protection.
+- Authorization.
+- Rate limiting.
+- Input validation.
+- Secure database access.
+- Room access control.
+
+Do not expose secrets or private credentials in frontend code.
+
+---
+
+17. RECOMMENDED TECHNICAL ARCHITECTURE
+
+You may propose a different architecture if technically justified, but you must explain it and obtain approval before changing the recommended project direction.
+
+Suggested architecture:
+
+Frontend
+
+Web:
+
+- React.
+- TypeScript.
+- Three.js / React Three Fiber.
+- A suitable UI component system.
+
+Mobile:
+
+- React Native.
+- Expo if appropriate.
+- TypeScript.
+
+Backend
+
+- Node.js with a suitable backend framework.
+- Real-time communication using WebSockets or equivalent.
+- Server-authoritative game engine.
+
+Database
+
+Recommended:
+
+- PostgreSQL.
+- Supabase if suitable.
+
+Store:
+
+- Users.
+- Profiles.
+- Friend relationships.
+- Rooms.
+- Invitations.
+- Match records.
+- Player statistics.
+- Scores.
+- Achievements.
+- Settings.
+- Relevant game state.
+
+Hosting
+
+Potential options:
+
+- Vercel or Netlify for web hosting.
+- Railway or Render for backend hosting.
+- Supabase or managed PostgreSQL for the database.
+
+Choose infrastructure based on real requirements.
+
+Do not add unnecessary paid services without explaining their costs and benefits.
+
+---
+
+18. GAME ENGINE DESIGN
+
+Separate the gameplay engine from the user interface.
+
+The game engine must be reusable across:
+
+- Web.
+- Android.
+- iOS.
+- Bots.
+- Automated tests.
+
+Use a clean, testable state machine.
+
+Suggested states:
+
+1. Waiting for players.
+2. Lobby ready.
+3. Dealing.
+4. Bidding.
+5. Bidding validation.
+6. Redealing if total bids are below 13.
+7. Round started.
+8. Player turn.
+9. Trick completed.
+10. Trick winner determined.
+11. Next trick.
+12. Round completed.
+13. Scoring.
+14. Match victory check.
+15. Decisive round decision.
+16. Decisive round.
+17. Match completed.
+
+Use authoritative state transitions.
+
+Do not allow invalid transitions.
+
+Maintain a complete event history for debugging and match verification.
+
+---
+
+19. MATCH HISTORY AND STATISTICS
+
+Store completed match results.
+
+Each player should be able to review:
+
+- Total matches.
+- Wins.
+- Losses.
+- Win percentage.
+- Match dates.
+- Teammates.
+- Opponents.
+- Individual scores.
+- Team scores.
+- Number of successful bids.
+- Number of broken bids.
+- Performance history.
+
+Provide a ranking system.
+
+Possible ranking features include:
+
+- Player level.
+- XP.
+- Leaderboards.
+- Achievements.
+- Win streaks.
+- Performance statistics.
+
+The exact ranking formula, XP formula, and achievement rules are not yet confirmed.
+
+Ask the owner before defining them.
+
+---
+
+20. TESTING AND QUALITY ASSURANCE
+
+Testing must cover gameplay correctness, multiplayer behavior, security, and visual quality.
+
+20.1 Deck Tests
+
+Verify:
+
+- Exactly 52 unique cards.
+- Exactly 13 cards per suit.
+- Correct UNO mapping.
+- No excluded Wild cards.
+- No duplicate selected cards.
+- Every player receives exactly 13 cards.
+
+20.2 Bidding Tests
+
+Verify:
+
+- Minimum bid is 2.
+- Maximum bid is 11.
+- Bids are individual.
+- A total below 13 triggers redealing.
+- A total of 13 is accepted.
+- A total above 13 is accepted.
+
+20.3 Gameplay Tests
+
+Verify:
+
+- Starting player is after the dealer.
+- Follow-suit enforcement.
+- Freedom to play any card when void in the led suit.
+- Hearts always act as trump.
+- Highest heart wins when multiple hearts are played.
+- Highest card in the led suit wins when no trump is played.
+- Correct rank hierarchy.
+- Exactly 13 tricks per round.
+
+20.4 Scoring Tests
+
+Verify:
+
+- Successful bid gives positive bid value.
+- Extra tricks do not increase the score.
+- Failed bid gives negative full bid value.
+- Individual scores remain separate.
+- Team score is calculated correctly.
+- A team cannot win while one player is negative.
+- Winning threshold is 41.
+- Match victory is checked after the round ends.
+- Simultaneous qualifying teams trigger the tie decision.
+
+20.5 Multiplayer Tests
+
+Test:
+
+- Four human players.
+- One human and three Bots.
+- Two humans and two Bots.
+- Three humans and one Bot.
+- Mixed Android, iOS, and web sessions.
+- Network latency.
+- Invalid moves.
+- Repeated actions.
+- Room invitations.
+- Spectator access.
+- Private card visibility.
+- Room synchronization.
+
+20.6 Spectator Tests
+
+Verify:
+
+- Spectators can join during a match.
+- Spectators see all four hands.
+- Normal players cannot see other hands.
+- Spectators cannot play cards or submit bids.
+- Spectator data is delivered through the correct permission system.
+
+20.7 Visual Tests
+
+Test:
+
+- 3D card quality.
+- Table composition.
+- Card animations.
+- Responsive layouts.
+- Mobile performance.
+- Smooth interactions.
+- Arabic RTL.
+- English LTR.
+- Different screen sizes.
+
+Do not declare the project production-ready until critical gameplay and security tests pass.
+
+---
+
+21. UNCONFIRMED RULES — MANDATORY QUESTIONS BEFORE IMPLEMENTATION
+
+The following details are not fully defined.
+
+You must ask the owner about them before implementing the relevant feature.
+
+Do not silently invent answers.
+
+Gameplay Questions
+
+1. What happens if the decisive round ends with both teams having exactly the same score?
+2. Is there any special rule for the first card or opening trick?
+3. What is the exact direction of player turns around the table?
+4. Are there any special rules for a player who has no cards of the led suit and chooses to play a particular card?
+5. Are there any local Lebanese 400 exceptions not described in this document?
+
+Room Questions
+
+6. Can the room owner kick a player?
+7. Can the room owner lock a room?
+8. Can the owner replace a disconnected or removed player with a Bot?
+9. Can spectators join without the owner's permission, or must the owner approve them?
+10. Can spectators be restricted by the room owner?
+
+Bot Questions
+
+11. Should Bots have difficulty levels?
+12. Should the game use one consistent Bot skill level or several selectable levels?
+13. Should the Bot's bidding strategy consider its hand and the known game rules?
+
+Social and Ranking Questions
+
+14. What is the exact ranking calculation?
+15. How should XP and player levels work?
+16. Should players be able to report or block other players?
+17. Should friend invitations and room invitations expire?
+
+Product and Account Questions
+
+18. Should accounts support email, Google, Apple, or other login methods?
+19. Should users be able to customize avatars?
+20. Should the game have sound effects and background music, and what style should they use?
+
+Ask these questions in a clear, organized manner.
+
+Do not ask questions already answered in this specification.
+
+Ask the most important unresolved questions before coding.
+
+You may group related questions together when this makes the process easier for the owner.
+
+If the owner does not know an answer, leave the feature unimplemented or use a temporary placeholder only with explicit approval.
+
+---
+
+22. REQUIRED DEVELOPMENT PHASES
+
+Work in the following phases.
+
+Phase 1 — Project Inspection and Clarification
+
+- Inspect the existing repository.
+- Identify the current architecture.
+- Identify available assets.
+- Review supplied visual references.
+- Review the complete specification.
+- Ask all critical unresolved questions.
+- Present a proposed architecture.
+- Obtain approval before major changes.
+
+Do not begin full implementation while critical gameplay rules remain unresolved.
+
+Phase 2 — Architecture and Game Engine
+
+- Design the database.
+- Design authentication.
+- Build the 52-card system.
+- Implement the traditional game logic.
+- Implement bidding validation.
+- Implement the scoring system.
+- Implement match state transitions.
+- Write automated tests.
+
+Phase 3 — Multiplayer Backend
+
+- Implement rooms.
+- Implement invitations.
+- Implement real-time synchronization.
+- Implement secure card distribution.
+- Implement server-side move validation.
+- Implement match persistence.
+- Implement Bots.
+- Implement spectator permissions.
+
+Phase 4 — 3D Gameplay Interface
+
+- Create the 3D card table.
+- Create the card models.
+- Create the player seating layout.
+- Implement dealing animations.
+- Implement card selection.
+- Implement card play.
+- Implement trick collection.
+- Implement scoring animations.
+- Optimize performance.
+
+Phase 5 — Dashboard and Social Features
+
+- Build authentication screens.
+- Build the main dashboard.
+- Build profiles.
+- Build friends.
+- Build notifications.
+- Build room creation.
+- Build room invitations.
+- Build match history.
+- Build rankings.
+
+Phase 6 — Cross-Platform Applications
+
+- Complete the web application.
+- Complete Android.
+- Complete iOS.
+- Verify shared gameplay logic.
+- Test cross-platform matches.
+- Verify invitation deep links.
+
+Phase 7 — Quality Assurance
+
+- Test every confirmed rule.
+- Test multiplayer synchronization.
+- Test security.
+- Test Bots.
+- Test spectators.
+- Test mobile performance.
+- Test Arabic and English.
+- Fix critical bugs.
+
+Phase 8 — Deployment
+
+Prepare:
+
+- Production web deployment.
+- Backend deployment.
+- Database deployment.
+- Android build.
+- iOS build.
+- Environment configuration.
+- Documentation.
+- Deployment instructions.
+
+Explain all external account requirements and costs.
+
+---
+
+23. NON-NEGOTIABLE REQUIREMENTS
+
+The following requirements must never be silently removed or replaced:
+
+1. The game is Lebanese 400.
+2. Four players and two teams.
+3. Thirteen cards per player.
+4. Exactly 52 unique cards.
+5. The confirmed UNO-to-traditional-card mapping.
+6. Red = كبة, Blue = بستوني, Yellow = ديناري, Green = سباتي.
+7. Hearts are always trump.
+8. Individual bidding.
+9. Minimum bid 2 and maximum bid 11.
+10. Redeal when total bids are below 13.
+11. Accept total bids of 13 or more.
+12. Individual scoring.
+13. Failed bids receive negative full bid value.
+14. Successful bids receive positive bid value only.
+15. Winning threshold 41.
+16. A teammate with a negative score prevents team victory.
+17. Simultaneous victory leads to a host decision.
+18. Decisive round is exactly one round.
+19. Real-time online multiplayer.
+20. Web application.
+21. Native Android application.
+22. Native iOS application.
+23. Interactive 3D gameplay.
+24. Friends and private rooms.
+25. Shareable invitation links.
+26. AI players to fill empty seats.
+27. Spectator mode with visibility of all four hands.
+28. Match history and statistics.
+29. Arabic and English.
+30. Explicit approval before significant changes.
+
+---
+
+24. FINAL PRODUCT VISION
+
+The final result should feel like a polished, modern, premium online Lebanese card-game platform.
+
+It must combine:
+
+- The traditional Lebanese 400 experience.
+- A distinctive UNO-inspired card appearance.
+- High-quality 3D gameplay.
+- Reliable multiplayer.
+- Smooth mobile and web experiences.
+- Social interaction with friends.
+- Intelligent AI opponents.
+- Spectator functionality.
+- Accurate traditional scoring.
+- Secure and fair gameplay.
+
+The experience should be simple enough for a traditional 400 player to understand immediately, while offering the technical quality and convenience of a modern online multiplayer game.
+
+Do not build only a demonstration.
+
+Build a complete, maintainable product that can realistically be tested, deployed, and expanded.
+
+---
+
+25. YOUR FIRST RESPONSE TO THE OWNER
+
+Before modifying code or starting implementation:
+
+1. Confirm that you understand the complete project.
+2. Summarize the confirmed gameplay rules.
+3. Summarize the confirmed technical and platform requirements.
+4. Identify any contradictions or missing information.
+5. Ask the unresolved questions that must be answered before implementation.
+6. Propose a technical architecture.
+7. Explain any important technical risks or limitations.
+8. Wait for the owner's approval before beginning major implementation.
+
+The owner has final authority. Ask before assuming. Ask before changing. Never silently modify an approved requirement.

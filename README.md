@@ -4,6 +4,7 @@ Online multiplayer version of the Lebanese card game **400** (trick-taking, hear
 played with an original UNO-styled 52-card deck. Targets: web, Android and iOS, with real-time
 multiplayer, bots, spectators, friends and private rooms.
 
+- The owner's original brief: [`docs/MASTER-PROMPT.txt`](docs/MASTER-PROMPT.txt)
 - Rules and every owner decision: [`docs/DECISIONS.md`](docs/DECISIONS.md)
 - Turning on accounts (Supabase, Google, Apple): [`docs/SETUP-ACCOUNTS.md`](docs/SETUP-ACCOUNTS.md)
 
