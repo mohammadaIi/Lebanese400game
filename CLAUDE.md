@@ -5,8 +5,8 @@ product owner and has the final say on rules, design and scope.
 
 ## Read first
 - `docs/MASTER-PROMPT.txt` — the owner's original brief, word for word: phases 1–8, the rules and the policies.
-- `docs/DECISIONS.md` — every owner decision so far (D1–D58) and the phase status table. Where the two
-  differ, the decisions win. The next new decision is **D59**.
+- `docs/DECISIONS.md` — every owner decision so far (D1–D59) and the phase status table. Where the two
+  differ, the decisions win. The next new decision is **D60**.
 - `README.md` (overview and screenshots), `apps/mobile/README.md` (the phone app),
   `docs/SETUP-ACCOUNTS.md` (Supabase, Google, Apple), `docs/SETUP-MOBILE.md` (Expo, Firebase, push, links, builds).
 
@@ -24,6 +24,8 @@ product owner and has the final say on rules, design and scope.
   - No secrets in frontend code.
   - Public profiles show no private account details.
   - Real native apps are required: a web app on the home screen (PWA) does not replace them.
+    **Changed by the owner (D59, 2026-12-25): publish for free.** Android ships as a free APK download;
+    iPhone players use the web or Telegram until the owner pays for the App Store.
 
 ## Where the project stands (2026-12-25)
 - **Phases 1–5 done:**
@@ -43,13 +45,14 @@ product owner and has the final say on rules, design and scope.
     - `docs/SETUP-MOBILE.md` with the owner's steps, costs and the real-phone checklist;
     - an end-to-end check with web, Android-sized and iPhone-sized app players at one table.
   - Not yet tried on real phones: that needs the owner's accounts and phones.
-- **Then:** Phase 7 (QA) and Phase 8 (deployment, including the Telegram bot with the game's link, D58).
-- **Waiting on the owner:**
+- **Then:** Phase 7 (QA) and Phase 8 (deployment): **free only, no domain (D59)**. Free web host address,
+  Render's free server, Supabase free, Android APK download, Telegram bot and Mini App (D58).
+- **Waiting on the owner (all free, D59):**
   - a Supabase project, its keys and its redirect URLs;
-  - Apple Developer ($99 a year) and Google Play ($25 once);
-  - free Expo and Firebase accounts (then the steps in `docs/SETUP-MOBILE.md`);
-  - a production domain;
+  - free Cloudflare (web) and Render (server) accounts;
+  - free Expo and Firebase accounts, for Android push (then the steps in `docs/SETUP-MOBILE.md`);
   - a Telegram bot made with @BotFather (D58).
+  - No domain, Apple Developer or Google Play: the owner chose not to pay (D59).
 
 ## Repository map
 | Path | What it is |
