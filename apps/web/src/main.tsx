@@ -7,10 +7,11 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { configureClient } from '@l400/client/config';
 import { detectLang, initI18n, type Lang } from '@l400/client/i18n';
-import { client, hydrate, push, useApp } from '@l400/client/net';
+import { client, hydrate, push, useApp, wakeServer } from '@l400/client/net';
 import { App } from './App';
 import { sound } from './audio/SoundEngine';
 import { E2E } from './flags';
+import { setupTelegram } from './telegram';
 import { webPush } from './push/webPush';
 
 configureClient({
@@ -38,6 +39,8 @@ useApp.subscribe((s, prev) => {
 });
 
 // D53: push goes only where the game is not on screen; the browser's push, once switched on in Settings
+setupTelegram(); // D61: inside Telegram (the bot's Play button)
+void wakeServer(); // D61: the free server may be asleep (D59)
 const onScreen = () => client.setOnScreen(document.visibilityState === 'visible');
 onScreen();
 document.addEventListener('visibilitychange', onScreen);

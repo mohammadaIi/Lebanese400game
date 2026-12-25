@@ -46,6 +46,8 @@ export interface Toast {
 interface AppState {
   session: Session | null;
   connection: 'idle' | 'connecting' | 'online' | 'offline';
+  /** D61 — the free server is waking up (it sleeps when nobody plays, D59): up to a minute. */
+  waking: boolean;
   room: RoomSnapshot | null;
   game: GameSnapshot | null;
   /** serverTime − Date.now() from the latest game snapshot. */
@@ -87,6 +89,7 @@ export function defaultSettings(lang: Lang): Settings {
 export const useApp = create<AppState>(() => ({
   session: null,
   connection: 'idle',
+  waking: false,
   room: null,
   game: null,
   clockOffset: 0,

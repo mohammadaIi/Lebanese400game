@@ -14,7 +14,7 @@ export interface MatchConfig {
   targetScore: number;
   minBid: number;
   maxBid: number;
-  /** Bids totalling less than this trigger a redeal. */
+  /** Bids totalling less than this trigger a redeal (11, D60). */
   minTotalBids: number;
 }
 
@@ -23,7 +23,8 @@ export const DEFAULT_CONFIG: Readonly<MatchConfig> = Object.freeze({
   targetScore: 41,
   minBid: 2,
   maxBid: 11,
-  minTotalBids: 13,
+  // D60 (owner, 2026-12-25): the round is played when the bids total 11 or more (was 13)
+  minTotalBids: 11,
 });
 
 export const CARDS_PER_PLAYER = 13;

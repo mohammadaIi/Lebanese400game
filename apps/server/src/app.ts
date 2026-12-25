@@ -15,6 +15,7 @@ import { installErrorHandler } from './http/errors';
 import { registerRankingRoutes } from './http/rankingRoutes';
 import { registerRoutes } from './http/routes';
 import { registerSocialRoutes } from './http/socialRoutes';
+import { registerTelegramRoutes } from './http/telegramRoutes';
 import { ExpoPush, PushService, type PushTransport, WebPush } from './push/PushService';
 import { RankingService } from './rankings/RankingService';
 import { Realtime, type RealtimeOptions } from './realtime/socket';
@@ -23,6 +24,7 @@ import { RoomManager } from './rooms/RoomManager';
 import { DEFAULT_TIMING, type Timing } from './rooms/timing';
 import { secureRng } from './rng';
 import { SocialHub } from './social/SocialHub';
+import { TelegramBot } from './telegram/TelegramBot';
 
 export interface ServerOptions {
   config: Config;
@@ -53,6 +55,8 @@ export interface GameServer {
   rankings: RankingService;
   /** Push notifications to phones and browsers (Phase 6c, D53). */
   push: PushService;
+  /** D61 — the Telegram bot, when its token is set. */
+  telegram: TelegramBot | null;
   /** Start listening; resolves to the bound port. */
   listen(): Promise<number>;
   close(): Promise<void>;
@@ -118,6 +122,18 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
   registerRankingRoutes(app, { tokens, repo: opts.repo, rankings });
   registerPushRoutes(app, { tokens, repo: opts.repo, webPushKey: push.webPushKey, allowLocalEndpoints: config.pushLocalEndpoints });
 
+  // D58, D61 — the Telegram bot, once the owner has set its token
+  const telegram = config.telegram
+    ? new TelegramBot({
+        token: config.telegram.token,
+        apiUrl: config.telegram.apiUrl,
+        serverUrl: config.telegram.serverUrl ?? '',
+        links: { web: config.publicWebUrl.replace(/\/+$/, ''), apk: config.telegram.apkUrl },
+        log: { info: (m) => app.log.info(m), warn: (m) => app.log.warn(m) },
+      })
+    : null;
+  if (telegram) registerTelegramRoutes(app, telegram);
+
   const sweep = setInterval(() => {
     manager.sweep();
     social.sweep();
@@ -134,8 +150,11 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
     achievements,
     rankings,
     push,
+    telegram,
     async listen() {
       await app.listen({ port: config.port, host: config.host });
+      // tell Telegram where to send messages (each start: a free server wakes up with a new process, D59)
+      if (telegram && config.telegram?.serverUrl) telegram.setup().catch((err: Error) => app.log.warn(err.message));
       const addr = app.server.address();
       return typeof addr === 'object' && addr ? addr.port : config.port;
     },

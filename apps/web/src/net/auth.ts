@@ -17,7 +17,7 @@ export const supabase: SupabaseClient | null =
     ? createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce', storageKey: 'l400.supabase' } })
     : null;
 
-configureAuth(supabase && { supabase, linkTo: (path) => `${location.origin}${path}` });
+configureAuth(supabase && { supabase, linkTo: (path) => `${location.origin}${path}`, url, anonKey });
 
 export const accountsEnabled = supabase !== null;
 

@@ -1,0 +1,39 @@
+# D59, D61 — the game server on Render's free plan (no card). Render reads this file when the owner
+# creates a "Blueprint" from the repository: docs/DEPLOY-FREE.md §3.
+# Free plan: it sleeps after 15 minutes without players and takes about a minute to wake;
+# the apps knock on it at start and say "Starting the game server…" meanwhile.
+services:
+  - type: web
+    name: lebanese400-server
+    runtime: docker
+    plan: free
+    region: frankfurt # the free plan's region closest to Lebanon
+    dockerfilePath: ./apps/server/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      # Supabase → Connect → Session pooler (the server needs IPv4)
+      - key: DATABASE_URL
+        sync: false
+      # the web game's address, e.g. https://lebanese400.pages.dev
+      - key: PUBLIC_WEB_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      # browsers' push: `pnpm --filter @l400/server push:keys` prints these
+      - key: WEB_PUSH_PUBLIC_KEY
+        sync: false
+      - key: WEB_PUSH_PRIVATE_KEY
+        sync: false
+      # the Telegram bot's token from @BotFather (D58)
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: ANDROID_APK_URL
+        value: https://github.com/mohammadaIi/Lebanese400game/releases/latest

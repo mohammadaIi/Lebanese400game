@@ -41,10 +41,11 @@ export function Toasts() {
 export function ConnectionBanner() {
   const { t } = useTranslation();
   const connection = useApp((s) => s.connection);
-  if (connection !== 'offline' && connection !== 'connecting') return null;
+  const waking = useApp((s) => s.waking);
+  if (!waking && connection !== 'offline' && connection !== 'connecting') return null;
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[55] bg-uno-red/90 py-1 text-center text-sm font-bold">
-      {connection === 'offline' ? t('common.offline') : t('common.connecting')}
+    <div className="fixed inset-x-0 bottom-0 z-[55] bg-uno-red/90 py-1 text-center text-sm font-bold" data-testid="connection-banner">
+      {waking ? t('common.waking') : connection === 'offline' ? t('common.offline') : t('common.connecting')}
     </div>
   );
 }

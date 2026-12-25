@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/dist-e2e
+**/.expo
+.git
+apps/web/e2e-output
+apps/mobile/android
+apps/mobile/ios
+assets
+docs
+**/.env
+**/.env.*

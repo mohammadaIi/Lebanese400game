@@ -25,7 +25,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: 'Lebanese 400',
   slug: 'lebanese-400',
   scheme: 'lebanese400',
-  version: '0.1.0',
+  // D61: the APK workflow sets these from its tag and run number (Android installs only newer numbers over older)
+  version: process.env.APP_VERSION?.trim() || '0.1.0',
   // phones are held upright at run time; tablets turn freely (D47)
   orientation: 'default',
   userInterfaceStyle: 'dark',
@@ -50,6 +51,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   android: {
     package: appId,
+    ...(Number(process.env.ANDROID_VERSION_CODE) > 0 && { versionCode: Number(process.env.ANDROID_VERSION_CODE) }),
     adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', monochromeImage: './assets/adaptive-mono.png', backgroundColor: '#0d0d0d' },
     ...(googleServicesFile && { googleServicesFile }),
     // D52: Android checks /.well-known/assetlinks.json on the web address, then opens these links in the app
@@ -88,6 +90,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // D53: push — the status-bar icon and colour on Android, one channel for the game
     ['expo-notifications', { icon: './assets/notification-icon.png', color: '#e0262f', defaultChannel: 'game' }],
     'expo-apple-authentication',
+    // D61: release APKs signed with the owner's key when the build is given one
+    './plugins/withReleaseSigning.js',
     'expo-sqlite',
     // game sounds only: no microphone, no playing in the background
     ['expo-audio', { recordAudioAndroid: false, enableBackgroundPlayback: false }],

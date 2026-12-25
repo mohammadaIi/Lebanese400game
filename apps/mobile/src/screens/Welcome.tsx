@@ -6,7 +6,7 @@
  */
 import { serverUrl } from '@l400/client/config';
 import { AuthProblem, client, RequestError, sendPasswordReset, signInWithEmail, signUpWithEmail, toast } from '@l400/client/net';
-import { errorText } from '@l400/client/ui';
+import { errorText, useSignInProviders } from '@l400/client/ui';
 import { DisplayNameSchema } from '@l400/shared';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { router, usePathname } from 'expo-router';
@@ -41,6 +41,7 @@ function AccountPanel({ upgrade }: { upgrade: boolean }) {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [appleNative, setAppleNative] = useState(false);
+  const providers = useSignInProviders(); // D61: only the buttons that can work (free publishing has no Apple, D59)
   useEffect(() => {
     void nativeAppleAvailable().then(setAppleNative);
   }, []);
@@ -160,13 +161,15 @@ function AccountPanel({ upgrade }: { upgrade: boolean }) {
         </Txt>
         <View style={{ height: 1, flex: 1, backgroundColor: 'rgba(255,255,255,0.3)' }} />
       </View>
-      <Btn disabled={busy} onPress={() => void provider('google')} testID="oauth-google" accessibilityLabel={t('auth.google')}>
-        <Txt weight="black" color="#4285f4">
-          G
-        </Txt>
-        <Txt weight="black">{t('auth.google')}</Txt>
-      </Btn>
-      {appleNative ? (
+      {providers.google && (
+        <Btn disabled={busy} onPress={() => void provider('google')} testID="oauth-google" accessibilityLabel={t('auth.google')}>
+          <Txt weight="black" color="#4285f4">
+            G
+          </Txt>
+          <Txt weight="black">{t('auth.google')}</Txt>
+        </Btn>
+      )}
+      {!providers.apple ? null : appleNative ? (
         // D54: Apple's own button on iPhones (its look is set by Apple's rules)
         <AppleAuthentication.AppleAuthenticationButton
           buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}

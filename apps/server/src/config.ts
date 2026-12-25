@@ -31,6 +31,18 @@ const EnvSchema = z.object({
   /** Tests only: Expo's push service address, and browser push to this computer. */
   EXPO_PUSH_URL: z.string().url().default('https://exp.host'),
   PUSH_LOCAL_ENDPOINTS: z.enum(['0', '1']).default('0'),
+  /** D58, D61 — the owner's Telegram bot token (from @BotFather). A secret: server only. The bot stays off until set. */
+  TELEGRAM_BOT_TOKEN: z
+    .string()
+    .regex(/^\d+:[\w-]{30,}$/, 'TELEGRAM_BOT_TOKEN looks wrong: copy it from @BotFather (digits, a colon, then letters)')
+    .optional(),
+  /** This server's public https address, where Telegram sends messages. Render sets RENDER_EXTERNAL_URL by itself. */
+  PUBLIC_SERVER_URL: z.string().url().optional(),
+  RENDER_EXTERNAL_URL: z.string().url().optional(),
+  /** D59 — where the Android app (APK) can be downloaded, e.g. the GitHub releases page. Shown by the bot. */
+  ANDROID_APK_URL: z.string().url().optional(),
+  /** Tests only: Telegram's API address. */
+  TELEGRAM_API_URL: z.string().url().default('https://api.telegram.org'),
 });
 
 export interface Config {
@@ -50,6 +62,8 @@ export interface Config {
   expoPush: { url: string; accessToken: string | null };
   /** Tests and development only: browser push to http://localhost. */
   pushLocalEndpoints: boolean;
+  /** D61 — null: no Telegram bot. `serverUrl` null: messages are answered but Telegram is not told where to send them. */
+  telegram: { token: string; apiUrl: string; serverUrl: string | null; apkUrl: string | null } | null;
   warnings: string[];
 }
 
@@ -89,6 +103,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     warnings.push('WEB_PUSH keys not set — using new ones; browsers must turn push on again after a restart');
   }
   if (webPush && !/^(mailto:|https:\/\/)/.test(webPush.contact)) throw new Error('WEB_PUSH_CONTACT must start with mailto: or https://');
+  const serverUrl = (e.PUBLIC_SERVER_URL ?? e.RENDER_EXTERNAL_URL)?.replace(/\/+$/, '') ?? null;
+  const telegram = e.TELEGRAM_BOT_TOKEN
+    ? { token: e.TELEGRAM_BOT_TOKEN, apiUrl: e.TELEGRAM_API_URL, serverUrl: serverUrl?.startsWith('https://') ? serverUrl : null, apkUrl: e.ANDROID_APK_URL ?? null }
+    : null;
+  if (telegram && !telegram.serverUrl) warnings.push('TELEGRAM_BOT_TOKEN is set but PUBLIC_SERVER_URL is not an https address: Telegram cannot reach the bot.');
+  if (telegram && !e.PUBLIC_WEB_URL.startsWith('https://')) warnings.push('PUBLIC_WEB_URL is not https: the Telegram bot gives plain links instead of opening the game inside Telegram.');
   const corsOrigins = (e.CORS_ORIGINS ?? e.PUBLIC_WEB_URL)
     .split(',')
     .map((s) => s.trim())
@@ -108,6 +128,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     webPush,
     expoPush: { url: e.EXPO_PUSH_URL, accessToken: e.EXPO_ACCESS_TOKEN ?? null },
     pushLocalEndpoints: e.PUSH_LOCAL_ENDPOINTS === '1' && e.NODE_ENV !== 'production',
+    telegram,
     warnings,
   };
 }

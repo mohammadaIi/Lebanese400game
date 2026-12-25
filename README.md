@@ -8,6 +8,7 @@ multiplayer, bots, spectators, friends and private rooms.
 - Rules and every owner decision: [`docs/DECISIONS.md`](docs/DECISIONS.md)
 - Turning on accounts (Supabase, Google, Apple): [`docs/SETUP-ACCOUNTS.md`](docs/SETUP-ACCOUNTS.md)
 - Phone apps: push, links that open the app, builds and costs: [`docs/SETUP-MOBILE.md`](docs/SETUP-MOBILE.md)
+- Going live for free (Render, Cloudflare, Android APK on GitHub Releases, Telegram bot): [`docs/DEPLOY-FREE.md`](docs/DEPLOY-FREE.md)
 
 | Desktop | Phone (Arabic) | Spectator (all hands) |
 |---|---|---|

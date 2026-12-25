@@ -9,6 +9,7 @@
  * that snaps the display to it. Framework-free and deterministic (testable).
  */
 import type { CardId, MatchResult, MatchView, Phase, RoundResult, Seat, TrickPlay, ViewEvent } from '@l400/engine';
+import { DEFAULT_CONFIG } from '@l400/engine';
 import { type SoundCue, soundForEvent } from '@l400/shared';
 import type { GameSnapshot } from '@l400/shared';
 
@@ -108,7 +109,7 @@ function stepsFor(e: ViewEvent): Step[] {
     case 'biddingAccepted':
       return [{ kind: 'banner', key: 'game.accepted', params: { total: e.total } }];
     case 'redeal':
-      return [{ kind: 'banner', key: 'game.redeal', params: { total: e.total } }];
+      return [{ kind: 'banner', key: 'game.redeal', params: { total: e.total, min: DEFAULT_CONFIG.minTotalBids } }];
     case 'cardPlayed':
       return [{ kind: 'play', event: e }];
     case 'trickCompleted':

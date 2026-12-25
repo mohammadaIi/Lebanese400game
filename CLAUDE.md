@@ -5,10 +5,11 @@ product owner and has the final say on rules, design and scope.
 
 ## Read first
 - `docs/MASTER-PROMPT.txt` — the owner's original brief, word for word: phases 1–8, the rules and the policies.
-- `docs/DECISIONS.md` — every owner decision so far (D1–D59) and the phase status table. Where the two
-  differ, the decisions win. The next new decision is **D60**.
+- `docs/DECISIONS.md` — every owner decision so far (D1–D61) and the phase status table. Where the two
+  differ, the decisions win. The next new decision is **D62**.
 - `README.md` (overview and screenshots), `apps/mobile/README.md` (the phone app),
-  `docs/SETUP-ACCOUNTS.md` (Supabase, Google, Apple), `docs/SETUP-MOBILE.md` (Expo, Firebase, push, links, builds).
+  `docs/SETUP-ACCOUNTS.md` (Supabase, Google, Apple), `docs/SETUP-MOBILE.md` (Expo, Firebase, push, links, builds),
+  `docs/DEPLOY-FREE.md` (going live for free: Render, Cloudflare, GitHub Releases, Telegram).
 
 ## How the owner wants to work
 - **Standing instruction (2026-12-10):** "From now on take the recommended decisions without asking me."
@@ -45,8 +46,15 @@ product owner and has the final say on rules, design and scope.
     - `docs/SETUP-MOBILE.md` with the owner's steps, costs and the real-phone checklist;
     - an end-to-end check with web, Android-sized and iPhone-sized app players at one table.
   - Not yet tried on real phones: that needs the owner's accounts and phones.
-- **Then:** Phase 7 (QA) and Phase 8 (deployment): **free only, no domain (D59)**. Free web host address,
-  Render's free server, Supabase free, Android APK download, Telegram bot and Mini App (D58).
+- **Rule change (D60, 2026-12-25):** a round is played when the bids total **11** or more (the brief said 13).
+- **Phase 8 files ready, free only (D59, D61):**
+  - `render.yaml` and `apps/server/Dockerfile` for the server;
+  - `wrangler.jsonc` for the web;
+  - `.github/workflows/android-apk.yml` for the APK on GitHub Releases;
+  - the Telegram bot in `apps/server/src/telegram`;
+  - the owner's steps in `docs/DEPLOY-FREE.md`.
+  Going live waits for the owner's free accounts.
+- **Then:** Phase 7 (QA) on the live free setup.
 - **Waiting on the owner (all free, D59):**
   - a Supabase project, its keys and its redirect URLs;
   - free Cloudflare (web) and Render (server) accounts;
@@ -64,12 +72,13 @@ product owner and has the final say on rules, design and scope.
 | `apps/web` | Web app: Vite, React, react-three-fiber (port 5173) |
 | `apps/mobile` | Phone app: Expo SDK 58, expo-router |
 | `tools/` | Makers for textures, audio, stickers and icons |
+| `render.yaml`, `apps/server/Dockerfile`, `wrangler.jsonc`, `.github/workflows/` | Free hosting (D61) |
 
 ## Commands
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test                    # about 335 unit tests
+pnpm test                    # about 347 unit tests
 pnpm e2e                     # 15 end-to-end checks, 20–30 min (E2E_ONLY=<text>, E2E_DEBUG=1)
 pnpm --filter @l400/mobile export   # the Android and iOS bundles compile
 ```

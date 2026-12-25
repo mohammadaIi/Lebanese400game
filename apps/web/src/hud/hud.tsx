@@ -1,5 +1,5 @@
 import type { RoundResult, Seat } from '@l400/engine';
-import { screenPosition, teamOf } from '@l400/engine';
+import { DEFAULT_CONFIG, screenPosition, teamOf } from '@l400/engine';
 import type { RoomSnapshot } from '@l400/shared';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -88,7 +88,7 @@ export function BiddingPanel({ display, onBid, minBid = 2, maxBid = 11 }: { disp
   return (
     <div className="panel pop absolute bottom-[36%] left-1/2 z-20 w-[min(92vw,26rem)] -translate-x-1/2 bg-night-900/90 p-4 text-center" data-testid="bidding-panel">
       <h3 className="text-lg font-black">{t('game.bidTitle')}</h3>
-      <p className="mb-3 text-sm opacity-80">{t('game.bidTotal', { total })}</p>
+      <p className="mb-3 text-sm opacity-80">{t('game.bidTotal', { total, min: DEFAULT_CONFIG.minTotalBids })}</p>
       <div className="grid grid-cols-5 gap-2" dir="ltr">
         {Array.from({ length: maxBid - minBid + 1 }, (_, i) => minBid + i).map((n) => (
           <button key={n} className="btn btn-primary !px-0 !py-2 text-lg" onClick={() => onBid(n)} data-testid={`bid-${n}`}>

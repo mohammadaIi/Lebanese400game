@@ -5,7 +5,7 @@
 import 'expo-sqlite/localStorage/install'; // the shared store keeps the session and settings in localStorage
 import { configureClient } from '@l400/client/config';
 import { detectLang, initI18n, type Lang } from '@l400/client/i18n';
-import { hydrate, useApp } from '@l400/client/net';
+import { hydrate, useApp, wakeServer } from '@l400/client/net';
 import { getLocales } from 'expo-localization';
 import * as Updates from 'expo-updates';
 import { DevSettings, I18nManager, Platform } from 'react-native';
@@ -50,6 +50,7 @@ configureClient({
   onLangApplied: applyDirection,
 });
 setupAccounts();
+void wakeServer(); // D61: the free server may be asleep (D59)
 
 hydrate(detectLang(getLocales()[0]?.languageTag));
 initI18n(useApp.getState().settings.lang);

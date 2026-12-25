@@ -1,0 +1,115 @@
+# D59, D61 — the free Android download: builds the APK on GitHub's free runners and attaches it to a
+# GitHub Release (free for public repositories). Run it from Actions → "Android APK" → Run workflow,
+# or push a tag like v0.2.0. The owner's setup (key, variables): docs/DEPLOY-FREE.md §5.
+name: Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, e.g. 0.2.0 (the release is tagged v0.2.0)
+        required: true
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RAW_VERSION: ${{ inputs.version || github.ref_name }}
+      ANDROID_VERSION_CODE: ${{ github.run_number }}
+      # public values (repository variables): the game server, the web address, Supabase's public key
+      EXPO_PUBLIC_SERVER_URL: ${{ vars.EXPO_PUBLIC_SERVER_URL }}
+      EXPO_PUBLIC_WEB_URL: ${{ vars.EXPO_PUBLIC_WEB_URL }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+      # optional, for push (D53): the Expo project
+      EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the owner's settings
+        env:
+          KEY: ${{ secrets.L400_UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          missing=""
+          [ -n "$KEY" ] || missing="$missing secret:L400_UPLOAD_KEYSTORE_BASE64"
+          [ -n "$EXPO_PUBLIC_SERVER_URL" ] || missing="$missing variable:EXPO_PUBLIC_SERVER_URL"
+          case "$EXPO_PUBLIC_SERVER_URL" in https://*|"") ;; *) missing="$missing EXPO_PUBLIC_SERVER_URL-must-be-https" ;; esac
+          if [ -n "$missing" ]; then echo "::error::Missing:$missing (see docs/DEPLOY-FREE.md §5)"; exit 1; fi
+          echo "APP_VERSION=${RAW_VERSION#v}" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Android SDK parts
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006" > /dev/null
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Signing key and Firebase file
+        env:
+          KEY: ${{ secrets.L400_UPLOAD_KEYSTORE_BASE64 }}
+          GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          echo "$KEY" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          if [ -n "$GOOGLE_SERVICES" ]; then
+            printf '%s' "$GOOGLE_SERVICES" > "$RUNNER_TEMP/google-services.json"
+            echo "GOOGLE_SERVICES_JSON=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
+          fi
+
+      - name: Make the Android project
+        working-directory: apps/mobile
+        run: npx expo prebuild -p android --clean --no-install
+
+      - name: Build the APK
+        working-directory: apps/mobile/android
+        env:
+          ORG_GRADLE_PROJECT_L400_UPLOAD_STORE_FILE: ${{ runner.temp }}/upload.jks
+          ORG_GRADLE_PROJECT_L400_UPLOAD_STORE_PASSWORD: ${{ secrets.L400_UPLOAD_STORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_L400_UPLOAD_KEY_ALIAS: ${{ secrets.L400_UPLOAD_KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_L400_UPLOAD_KEY_PASSWORD: ${{ secrets.L400_UPLOAD_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+
+      - name: Name it and show the key's fingerprint (for the web's assetlinks.json, D52)
+        env:
+          STORE_PASSWORD: ${{ secrets.L400_UPLOAD_STORE_PASSWORD }}
+        run: |
+          mv apps/mobile/android/app/build/outputs/apk/release/app-release.apk "lebanese400-$APP_VERSION.apk"
+          fp=$(keytool -list -v -keystore "$RUNNER_TEMP/upload.jks" -storepass "$STORE_PASSWORD" | grep -m1 'SHA256:' | sed 's/.*SHA256: //')
+          {
+            echo "### Lebanese 400 $APP_VERSION"
+            echo "APK: lebanese400-$APP_VERSION.apk ($(du -h "lebanese400-$APP_VERSION.apk" | cut -f1))"
+            echo ""
+            echo "Signing key SHA-256 (put it in the web build's ANDROID_CERT_SHA256): \`$fp\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP/upload.jks" "$RUNNER_TEMP/google-services.json"
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION }}
+          name: Lebanese 400 ${{ env.APP_VERSION }}
+          files: lebanese400-${{ env.APP_VERSION }}.apk
+          make_latest: true
+          body: |
+            Android app (APK) for phones with a 64-bit processor, Android 7 or newer.
+            Download the .apk below and open it on the phone; the first time, Android asks you to allow installing apps from this source.
+            تطبيق أندرويد: نزّل ملف ‎.apk‎ وافتحه على الهاتف؛ في أول مرة يطلب أندرويد السماح بتثبيت التطبيقات من هذا المصدر.

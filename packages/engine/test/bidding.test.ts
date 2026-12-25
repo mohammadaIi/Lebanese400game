@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyAction, createMatch, seededRng } from '../src';
+import { applyAction, createMatch, DEFAULT_CONFIG, seededRng } from '../src';
 import { apply, bidAll, dealtMatch } from './helpers';
 
 describe('bidding (spec §5.2, §20.2)', () => {
@@ -35,11 +35,15 @@ describe('bidding (spec §5.2, §20.2)', () => {
     expect(s.round.bids).toEqual([5, 2, 4, 3]);
   });
 
-  it('total 12 → redeal by the next dealer (to the left)', () => {
+  it('the round is played from a total of 11 (D60; it was 13)', () => {
+    expect(DEFAULT_CONFIG.minTotalBids).toBe(11);
+  });
+
+  it('total 10 → redeal by the next dealer (to the left)', () => {
     const s0 = dealtMatch(0);
     let s = s0;
     const order = [1, 2, 3, 0] as const;
-    const bids = [2, 3, 3, 4]; // total 12
+    const bids = [2, 3, 3, 2]; // total 10
     let events: string[] = [];
     order.forEach((seat, i) => {
       const r = apply(s, { type: 'bid', seat, amount: bids[i] as number });
@@ -60,10 +64,11 @@ describe('bidding (spec §5.2, §20.2)', () => {
   });
 
   it.each([
+    [[2, 3, 3, 3], 11],
+    [[3, 2, 4, 3], 12],
     [[3, 2, 4, 4], 13],
-    [[4, 4, 3, 4], 15],
     [[3, 5, 4, 4], 16],
-  ])('total ≥ 13 is accepted (%j → %i) and the player left of the dealer leads', (bids, total) => {
+  ])('total ≥ 11 is accepted (%j → %i) and the player left of the dealer leads', (bids, total) => {
     const s = bidAll(dealtMatch(0), bids);
     expect(bids.reduce((a, b) => a + b, 0)).toBe(total);
     expect(s.phase).toBe('playing');

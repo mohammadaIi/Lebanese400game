@@ -18,6 +18,9 @@ export interface AuthSetup {
   supabase: SupabaseClient;
   /** The full address of a page in this app: `https://play.example.com/auth/callback`, `lebanese400://auth/callback`. */
   linkTo: (path: AuthReturn) => string;
+  /** The project's address and public key: to ask which sign-in providers are switched on (D61). */
+  url?: string;
+  anonKey?: string;
 }
 
 let setup: AuthSetup | null = null;
@@ -25,6 +28,35 @@ let setup: AuthSetup | null = null;
 /** Called once at start-up by each app (null: accounts are off). */
 export function configureAuth(value: AuthSetup | null): void {
   setup = value;
+  providers = null;
+}
+
+export interface SignInProviders {
+  google: boolean;
+  apple: boolean;
+}
+
+let providers: Promise<SignInProviders> | null = null;
+
+/**
+ * D61 — the providers switched on in the owner's Supabase project (its public settings), so a button
+ * that cannot work is not shown: free publishing has no Sign in with Apple (D59). Both when unknown.
+ */
+export function signInProviders(): Promise<SignInProviders> {
+  if (!providers) {
+    const both = { google: true, apple: true };
+    providers =
+      setup?.url && setup.anonKey
+        ? fetch(`${setup.url.replace(/\/+$/, '')}/auth/v1/settings`, { headers: { apikey: setup.anonKey } })
+            .then(async (r) => {
+              if (!r.ok) return both;
+              const ext = ((await r.json()) as { external?: Partial<Record<'google' | 'apple', boolean>> }).external;
+              return ext ? { google: ext.google === true, apple: ext.apple === true } : both;
+            })
+            .catch(() => both)
+        : Promise.resolve(both);
+  }
+  return providers;
 }
 
 export function authSupabase(): SupabaseClient | null {

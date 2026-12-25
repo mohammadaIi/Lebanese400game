@@ -59,7 +59,7 @@ export function setupAccounts(): void {
     },
   });
   // `auth/callback` → lebanese400://auth/callback on phones, https://…/auth/callback in the browser build
-  configureAuth({ supabase, linkTo: (path) => Linking.createURL(path.slice(1)) });
+  configureAuth({ supabase, linkTo: (path) => Linking.createURL(path.slice(1)), url, anonKey });
 }
 
 /**

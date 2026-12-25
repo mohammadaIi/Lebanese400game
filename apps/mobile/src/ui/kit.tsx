@@ -181,12 +181,13 @@ export function Toasts() {
 export function ConnectionBanner() {
   const { t } = useTranslation();
   const connection = useApp((s) => s.connection);
+  const waking = useApp((s) => s.waking);
   const insets = useSafeAreaInsets();
-  if (connection !== 'offline' && connection !== 'connecting') return null;
+  if (!waking && connection !== 'offline' && connection !== 'connecting') return null;
   return (
     <View pointerEvents="none" style={[styles.connection, { paddingBottom: insets.bottom + 4 }]}>
       <Txt weight="bold" size={14} style={{ textAlign: 'center' }}>
-        {connection === 'offline' ? t('common.offline') : t('common.connecting')}
+        {waking ? t('common.waking') : connection === 'offline' ? t('common.offline') : t('common.connecting')}
       </Txt>
     </View>
   );

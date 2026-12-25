@@ -1595,8 +1595,10 @@ async function main(): Promise<void> {
       const { page: ios, watch: iw } = await newPage(browser, { mobile: true, lang: 'en' });
       await login(web, 'Desk');
       const code = await createRoom(web);
-      // Android: through the invitation link's path (what the app opens when the link is tapped)
-      await appLogin(droid, 'أندرويد', `/join/${code}`);
+      // Android: signed in, then the invitation link's path (what the app opens when the link is tapped)
+      await appLogin(droid, 'أندرويد');
+      await droid.getByTestId('code-input').waitFor({ timeout: 20_000 });
+      await droid.goto(`${APP}/join/${code}?e2e=1&fast=1`);
       await droid.getByTestId('lobby').waitFor({ timeout: 20_000 });
       // iPhone: types the room code on the home screen
       await appLogin(ios, 'iPhone');

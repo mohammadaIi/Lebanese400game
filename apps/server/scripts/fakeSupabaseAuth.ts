@@ -153,6 +153,7 @@ export async function createFakeSupabaseAuth(base: string) {
     });
 
     app.post('/auth/v1/logout', async (_req, reply) => reply.code(204).send());
+    app.get('/auth/v1/settings', async () => ({ external: { email: true, google: true, apple: true } }));
     app.post('/auth/v1/recover', async () => ({}));
 
     // Google / Apple: the real page comes from the provider; here the test types an email and continues

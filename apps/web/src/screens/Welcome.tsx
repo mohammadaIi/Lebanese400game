@@ -6,6 +6,8 @@ import { SettingsButton } from '../App';
 import { errorText } from '../hud/ui';
 import { AuthProblem, accountsEnabled, rememberReturn, sendPasswordReset, signInWithEmail, signInWithProvider, signUpWithEmail, takeReturn } from '../net/auth';
 import { client, RequestError, toast } from '@l400/client/net';
+import { useSignInProviders } from '@l400/client/ui';
+import { inTelegram, openInBrowser } from '../telegram';
 
 export function Logo({ size = 120 }: { size?: number }) {
   return (
@@ -28,6 +30,7 @@ export function Logo({ size = 120 }: { size?: number }) {
  */
 export function Welcome({ upgrade = false }: { upgrade?: boolean }) {
   const { t } = useTranslation();
+  const providers = useSignInProviders(); // D61: only the buttons that can work
   const nav = useNavigate();
   const location = useLocation();
   const [name, setName] = useState('');
@@ -168,15 +171,25 @@ export function Welcome({ upgrade = false }: { upgrade?: boolean }) {
               {t('auth.or')}
               <span className="h-px flex-1 bg-white/30" />
             </div>
-            <button type="button" className="btn btn-ghost w-full !justify-center gap-2" onClick={() => void oauth('google')} data-testid="oauth-google">
-              <span className="font-black" style={{ color: '#4285f4' }}>
-                G
-              </span>{' '}
-              {t('auth.google')}
-            </button>
-            <button type="button" className="btn btn-ghost w-full !justify-center" onClick={() => void oauth('apple')} data-testid="oauth-apple">
-              {t('auth.apple')}
-            </button>
+            {providers.google &&
+              (inTelegram() ? (
+                // Google refuses to sign in inside apps' windows: the browser does it (D61)
+                <button type="button" className="btn btn-ghost w-full !justify-center gap-2" onClick={() => openInBrowser()} data-testid="oauth-google-browser">
+                  {t('auth.googleInBrowser')}
+                </button>
+              ) : (
+                <button type="button" className="btn btn-ghost w-full !justify-center gap-2" onClick={() => void oauth('google')} data-testid="oauth-google">
+                  <span className="font-black" style={{ color: '#4285f4' }}>
+                    G
+                  </span>{' '}
+                  {t('auth.google')}
+                </button>
+              ))}
+            {providers.apple && (
+              <button type="button" className="btn btn-ghost w-full !justify-center" onClick={() => void oauth('apple')} data-testid="oauth-apple">
+                {t('auth.apple')}
+              </button>
+            )}
           </form>
         )}
         {!upgrade && (

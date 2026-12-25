@@ -3,6 +3,7 @@ import type { Seat } from '@l400/engine';
 import type { RoomSnapshot, TurnTimer } from '@l400/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { type SignInProviders, signInProviders } from '../net/auth';
 import { client, RequestError } from '../net/client';
 import { push, type PushPermission } from '../net/push';
 import { toast, useApp } from '../net/store';
@@ -113,4 +114,17 @@ export function usePushSwitch(): {
     set,
     refresh,
   };
+}
+
+/** D61 — which sign-in buttons to show: those switched on in the owner's Supabase project (both until known). */
+export function useSignInProviders(): SignInProviders {
+  const [value, setValue] = useState<SignInProviders>({ google: true, apple: true });
+  useEffect(() => {
+    let live = true;
+    void signInProviders().then((p) => live && setValue(p));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return value;
 }

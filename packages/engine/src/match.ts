@@ -8,7 +8,7 @@
  * Phases:
  *   dealing             → waiting for the dealer to deal (visual gesture; engine shuffles)
  *   bidding             → each player bids once, in turn, starting left of the dealer
- *                         total < 13 → redeal by the next dealer (left)
+ *                         total < 11 (minTotalBids, D60) → redeal by the next dealer (left)
  *   playing             → 13 tricks; follow suit; hearts trump
  *   awaitingTieDecision → both teams qualified: room owner picks decisive round or tie
  *   matchEnd            → final

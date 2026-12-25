@@ -1,0 +1,12 @@
+// D59, D61 — the web game on Cloudflare's free plan (Workers with static files, no code runs there).
+// Address: https://lebanese400.<your-account>.workers.dev. Owner's steps: docs/DEPLOY-FREE.md §4.
+// The build makes apps/web/dist; `_headers` in it sets content types and caching.
+{
+  "name": "lebanese400",
+  "compatibility_date": "2026-06-01",
+  "assets": {
+    "directory": "./apps/web/dist",
+    // unknown paths (/room/K7QX2M, /u/name…) get the app, which reads the address itself
+    "not_found_handling": "single-page-application"
+  }
+}

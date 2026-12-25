@@ -7,7 +7,7 @@
  * (a player who did not follow suit is void in that suit), trick counts and scores.
  *
  * Bidding: hand-strength estimate (honours, trump length, ruffing potential),
- * adjusted for position (last bidder can push the total to 13) and score situation.
+ * adjusted for position (last bidder can push the total to the minimum) and score situation.
  *
  * Play: for each legal card, estimate the expected value of the trick outcome
  * (who is likely to win it, and how much each player still needs it) minus the
@@ -108,8 +108,8 @@ export function chooseBid(view: MatchView, me: Seat): number {
   const partner = partnerOf(me);
   const partnerScore = view.scores[partner] ?? 0;
 
-  // Base: bid the expected tricks. Totals must reach 13 (= all tricks), so the
-  // table as a whole has to bid at or above expectation or the hand is redealt.
+  // Base: bid the expected tricks. Totals must reach the minimum (11, D60), so the
+  // table as a whole has to bid near expectation or the hand is redealt.
   let bid = clamp(Math.round(est + BID_AGGRESSION));
 
   // If our partner is close to winning and I'm negative, I must not go further negative:
@@ -122,7 +122,7 @@ export function chooseBid(view: MatchView, me: Seat): number {
     bid = needToWin;
   }
 
-  // Last to bid: bids are public. If the total would fall short of 13 the hand is
+  // Last to bid: bids are public. If the total would fall short of the minimum the hand is
   // redealt — push the total up only when the hand can support it.
   const others = view.round.bids.filter((b, i) => i !== me && b !== null) as number[];
   if (others.length === 3) {

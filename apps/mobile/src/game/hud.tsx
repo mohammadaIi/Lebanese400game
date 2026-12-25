@@ -7,7 +7,7 @@
 import type { DisplayState } from '@l400/client/game';
 import { UNO_COLORS } from '@l400/client/table';
 import { botAvatar, seatName } from '@l400/client/ui';
-import { type RoundResult, type Seat, screenPosition, teamOf } from '@l400/engine';
+import { DEFAULT_CONFIG, type RoundResult, type Seat, screenPosition, teamOf } from '@l400/engine';
 import type { RoomSnapshot } from '@l400/shared';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View, type ViewStyle } from 'react-native';
@@ -118,7 +118,7 @@ export function BiddingPanel({ display, onBid, minBid = 2, maxBid = 11 }: { disp
           {t('game.bidTitle')}
         </Txt>
         <Txt size={14} color={colors.muted} style={{ textAlign: 'center', marginBottom: 12 }}>
-          {t('game.bidTotal', { total })}
+          {t('game.bidTotal', { total, min: DEFAULT_CONFIG.minTotalBids })}
         </Txt>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, direction: 'ltr' }}>
           {bids.map((n) => (
