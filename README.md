@@ -7,6 +7,7 @@ multiplayer, bots, spectators, friends and private rooms.
 - The owner's original brief: [`docs/MASTER-PROMPT.txt`](docs/MASTER-PROMPT.txt)
 - Rules and every owner decision: [`docs/DECISIONS.md`](docs/DECISIONS.md)
 - Turning on accounts (Supabase, Google, Apple): [`docs/SETUP-ACCOUNTS.md`](docs/SETUP-ACCOUNTS.md)
+- Phone apps: push, links that open the app, builds and costs: [`docs/SETUP-MOBILE.md`](docs/SETUP-MOBILE.md)
 
 | Desktop | Phone (Arabic) | Spectator (all hands) |
 |---|---|---|
@@ -60,8 +61,7 @@ from the app's browser preview, which the end-to-end checks drive; no real phone
 Accounts and social in the app (Phase 6b, D49–D51): sign in with email, Google or Apple (Google and Apple open in
 the phone's own sign-in sheet), a username, profile with photo or character, badges, friends with live status, the
 bell with pop-ups, invitations both ways with web players, rankings, and the four Settings tabs — all on the same
-accounts as the web. Notifications to a closed app (push) and links that open the app come in 6c. Again from the
-app's browser preview:
+accounts as the web. Again from the app's browser preview:
 
 | Sign in (Arabic) | Profile and badges (Arabic) | Privacy settings (Arabic) |
 |---|---|---|
@@ -70,6 +70,20 @@ app's browser preview:
 | Friend request from a web player | Friends | Invited into a web player's room |
 |---|---|---|
 | ![App friend request pop-up, Arabic](docs/screenshots/app-friend-request-ar.jpg) | ![App friends, Arabic](docs/screenshots/app-friends-ar.jpg) | ![App seated in a web player's room, Arabic](docs/screenshots/app-invited-lobby-ar.jpg) |
+
+Ready for the stores (Phase 6c, D52–D57):
+- invitation links open the app when it is installed;
+- push notifications reach phones and browsers when the game is not on screen, in the player's language;
+- iPhones use Apple's own sign-in button;
+- an icon and opening screen made from the card back;
+- build profiles for test phones and the stores.
+
+They go live with the owner's Expo, Firebase and Apple accounts and the domain ([docs/SETUP-MOBILE.md](docs/SETUP-MOBILE.md)).
+Every end-to-end run seats a web player, an Android-sized and an iPhone-sized app at one table:
+
+| App icon | Android-sized app (Arabic) | iPhone-sized app |
+|---|---|---|
+| ![App icon](docs/screenshots/app-icon.jpg) | ![Android-sized app at the table, Arabic](docs/screenshots/app-three-android-ar.jpg) | ![iPhone-sized app at the table](docs/screenshots/app-three-iphone.jpg) |
 
 ## Repository layout
 
@@ -87,6 +101,7 @@ assets/           Shared sounds, music and video stickers (Ace of Hearts clip, o
 tools/audio/      Scripts that cut the Ace clip and synthesize the original sounds (`pnpm audio`)
 tools/stickers/   Script that turns the owner's clips into sticker video + sound + thumbnail
 tools/textures/   Saves the card and terrace pictures as images for the phone apps (`pnpm textures`)
+tools/icons/      Makes the app icons, opening screen and web icons from the card back (`pnpm icons`)
 docs/             decision register
 ```
 

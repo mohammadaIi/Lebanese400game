@@ -10,11 +10,11 @@ and iPhone players share one table.
   - Card and terrace pictures are painted by the web's code and saved as images in `assets/textures/`.
   - Re-make them after art changes: `pnpm textures`.
 
-## What works (Phases 6a and 6b)
+## What works (Phases 6a, 6b and 6c)
 
 | Area | In the app |
 |---|---|
-| Start | Sign in with email and password, Google or Apple (D49), or play as a guest; choose a username |
+| Start | Sign in with email and password, Google or Apple (D49), or play as a guest; choose a username. iPhones use Apple's own button (D54) |
 | Home | Picture, level and XP, resume a match, create a room, join or watch by code, friends, this week's ranking, my numbers and latest matches, the bell |
 | Lobby | Seats, bots, ready, owner controls (D5, D12), invite through the phone's share sheet or copy the link |
 | Match | 3D table, tap or swipe to play, bidding, timers, trick and round banners, scoreboard, card legend (D19) |
@@ -23,14 +23,17 @@ and iPhone players share one table.
 | Sound | Sounds and music, including the Ace of Hearts clip (D16, D17) |
 | Profile | Picture (12 characters, or a photo from the phone's picker, D50), username, level, ranks, numbers, badges, match history |
 | Friends | Search by username, requests, online status, remove (D34, D35) |
-| Notifications | The bell and live pop-ups while the app is open: requests, invitations to play or watch, results, badges (D37, D51) |
+| Notifications | The bell and live pop-ups while the app is open (D37, D51); push when it is closed or in the background, a tap opens the page, the icon shows the unread count (D53) |
+| Links | `https://<web address>/join/CODE` and `/watch/CODE` open the app on that room when it is installed (D52) |
+| Icon | The card back's red oval and yellow «400»; opening screen on the night colour (D55). Re-make with `pnpm icons` |
 | Invitations | Invite friends from the lobby (to play) or the match (to watch); join from the pop-up (D36) |
 | Rankings | This week, this month, all time; everyone or friends (D38) |
 | Settings | General · Notifications · Privacy · Account, like the web (D41–D43) |
 | Phone behaviour (D47) | Arabic right-to-left (changing the language restarts the app, D46), upright on phones, screen stays on, Android back button opens Leave |
 
-**Coming later (6c):** invite links that open the app, push notifications to a closed app, Apple's own
-"Sign in with Apple" button on iPhones, icon and splash, store build profiles.
+**Needs the owner's accounts:** push, links that open the app, Apple's button and the cloud builds go live once
+the steps in [docs/SETUP-MOBILE.md](../../docs/SETUP-MOBILE.md) are done (Expo, Firebase, Apple, the domain).
+Until then the app works as before: notifications while it is open, links open the web page.
 
 **Accounts** need the owner's Supabase project ([docs/SETUP-ACCOUNTS.md](../../docs/SETUP-ACCOUNTS.md)):
 its URL and public key in the build, and `lebanese400://auth/callback` and `lebanese400://auth/reset` in its
@@ -98,7 +101,8 @@ EXPO_PUBLIC_SERVER_PICKER=1 ./gradlew assembleRelease -PreactNativeArchitectures
 ## iOS
 
 Building for iPhone needs a Mac with Xcode, or Expo's cloud builds (EAS) with an Apple Developer account
-($99 per year). The app's settings are ready for this; cloud build profiles come in Phase 6c.
+($99 per year). The build profiles are in `eas.json` (D56): `preview` for test phones, `production` for the
+App Store. Steps: [docs/SETUP-MOBILE.md](../../docs/SETUP-MOBILE.md) §6.
 
 ## Settings at build time
 
@@ -107,6 +111,10 @@ Building for iPhone needs a Mac with Xcode, or Expo's cloud builds (EAS) with an
 | `EXPO_PUBLIC_SERVER_URL` | The game server for store builds, e.g. `https://api.example.com`. If not set: in development, the computer running Expo; in test builds, the address typed in the app |
 | `EXPO_PUBLIC_SERVER_PICKER=1` | Test build (D48): a field for the server address, and plain `http` allowed on the home Wi-Fi. Store builds leave it out |
 | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Accounts (D49): the Supabase project's URL and public key. Never the service_role key |
+| `EXPO_PUBLIC_WEB_URL` | The https web address (D52): links on it open the app. Plain http is ignored |
+| `EAS_PROJECT_ID` | The owner's Expo project, needed for push (D53). Without it the app has no push switch |
+| `GOOGLE_SERVICES_JSON` | Path to Firebase's `google-services.json`, for Android push (an EAS secret file; never committed) |
+| `APP_ID` | Package and bundle ID, `com.lebanese400.app` by default (D48) |
 | `EXPO_PUBLIC_E2E`, `EXPO_PUBLIC_FAST` | Hooks for the automated tests only |
 
 ## Scripts and checks
@@ -115,7 +123,7 @@ Building for iPhone needs a Mac with Xcode, or Expo's cloud builds (EAS) with an
 pnpm dev:mobile                           # Expo dev server for Expo Go (press w for a browser preview;
                                           # start the server with CORS_ORIGINS=http://localhost:5173,http://localhost:8081)
 pnpm --filter @l400/mobile typecheck
-pnpm --filter @l400/mobile test           # bundled media exist; sign-in links; photo bytes
+pnpm --filter @l400/mobile test           # bundled media exist; sign-in and invitation links; photo bytes
 pnpm --filter @l400/mobile export         # Android + iOS bundles compile (Hermes)
 E2E_ONLY=app pnpm e2e                     # the app's browser build plays matches with web players
 ```

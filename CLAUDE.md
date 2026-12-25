@@ -5,10 +5,10 @@ product owner and has the final say on rules, design and scope.
 
 ## Read first
 - `docs/MASTER-PROMPT.txt` — the owner's original brief, word for word: phases 1–8, the rules and the policies.
-- `docs/DECISIONS.md` — every owner decision so far (D1–D51) and the phase status table. Where the two
-  differ, the decisions win. The next new decision is **D52**.
+- `docs/DECISIONS.md` — every owner decision so far (D1–D58) and the phase status table. Where the two
+  differ, the decisions win. The next new decision is **D59**.
 - `README.md` (overview and screenshots), `apps/mobile/README.md` (the phone app),
-  `docs/SETUP-ACCOUNTS.md` (Supabase, Google, Apple).
+  `docs/SETUP-ACCOUNTS.md` (Supabase, Google, Apple), `docs/SETUP-MOBILE.md` (Expo, Firebase, push, links, builds).
 
 ## How the owner wants to work
 - **Standing instruction (2026-12-10):** "From now on take the recommended decisions without asking me."
@@ -25,7 +25,7 @@ product owner and has the final say on rules, design and scope.
   - Public profiles show no private account details.
   - Real native apps are required: a web app on the home screen (PWA) does not replace them.
 
-## Where the project stands (2026-12-18)
+## Where the project stands (2026-12-25)
 - **Phases 1–5 done:**
   - rules engine and game server;
   - 3D web table with sounds and stickers;
@@ -34,20 +34,22 @@ product owner and has the final say on rules, design and scope.
   - **6a done:** guests play the full 3D match (sounds, stickers, spectators, restart) in the same rooms
     as web players. An Android test APK was built once.
   - **6b done:** accounts and social in the app (D49–D51).
-  - **6c next:**
-    - invitation links that open the app (Universal Links / App Links, falling back to the web);
-    - push notifications (D37, D41, D51);
-    - Apple's own Sign in with Apple button on iPhones (D49);
-    - icon and splash screen;
-    - EAS build profiles;
-    - a test with web, Android and iPhone players together;
-    - `docs/SETUP-MOBILE.md` with the owner's steps and costs.
-- **Then:** Phase 7 (QA) and Phase 8 (deployment).
+  - **6c done (D52–D57):**
+    - invitation links that open the app (`packages/shared/src/appLinks.ts`, the web's `vite.siteFiles.ts`);
+    - push to phones (Expo) and browsers (Web Push) when the game is not on screen (`apps/server/src/push`);
+    - Apple's own button on iPhones;
+    - icon and opening screen (`pnpm icons`);
+    - EAS profiles (`apps/mobile/eas.json`);
+    - `docs/SETUP-MOBILE.md` with the owner's steps, costs and the real-phone checklist;
+    - an end-to-end check with web, Android-sized and iPhone-sized app players at one table.
+  - Not yet tried on real phones: that needs the owner's accounts and phones.
+- **Then:** Phase 7 (QA) and Phase 8 (deployment, including the Telegram bot with the game's link, D58).
 - **Waiting on the owner:**
   - a Supabase project, its keys and its redirect URLs;
   - Apple Developer ($99 a year) and Google Play ($25 once);
-  - free Expo and Firebase accounts;
-  - a production domain.
+  - free Expo and Firebase accounts (then the steps in `docs/SETUP-MOBILE.md`);
+  - a production domain;
+  - a Telegram bot made with @BotFather (D58).
 
 ## Repository map
 | Path | What it is |
@@ -58,14 +60,14 @@ product owner and has the final say on rules, design and scope.
 | `apps/server` | Fastify + Socket.IO game server (port 8080) |
 | `apps/web` | Web app: Vite, React, react-three-fiber (port 5173) |
 | `apps/mobile` | Phone app: Expo SDK 58, expo-router |
-| `tools/` | Makers for textures, audio and stickers |
+| `tools/` | Makers for textures, audio, stickers and icons |
 
 ## Commands
 ```bash
 pnpm install
 pnpm typecheck
-pnpm test                    # about 308 unit tests
-pnpm e2e                     # 14 end-to-end checks, 20–30 min (E2E_ONLY=<text>, E2E_DEBUG=1)
+pnpm test                    # about 335 unit tests
+pnpm e2e                     # 15 end-to-end checks, 20–30 min (E2E_ONLY=<text>, E2E_DEBUG=1)
 pnpm --filter @l400/mobile export   # the Android and iOS bundles compile
 ```
 - **End-to-end checks:** they drive the web app and the phone app's browser build in headless Chromium.
