@@ -36,6 +36,8 @@ class GameClient {
   private gameListeners = new Set<GameListener>();
   private hadConnection = false;
   private stickerKey = 0;
+  /** D53 — is the game on screen (app in front, browser tab shown)? The server pushes only when no device is. */
+  private onScreen = true;
 
   // ---- HTTP ----------------------------------------------------------------
 
@@ -63,7 +65,12 @@ class GameClient {
     const session = useApp.getState().session;
     if (!session || this.socket) return;
     useApp.setState({ connection: 'connecting' });
-    const socket = io(serverUrl(), { auth: { token: session.token }, transports: ['websocket'], reconnectionDelayMax: 4000 });
+    // the handshake is made again at each reconnect, with the latest on-screen state
+    const socket = io(serverUrl(), {
+      auth: (cb) => cb({ token: session.token, onScreen: this.onScreen }),
+      transports: ['websocket'],
+      reconnectionDelayMax: 4000,
+    });
     this.socket = socket;
 
     socket.on('connect', () => {
@@ -113,6 +120,13 @@ class GameClient {
     if (!this.socket) return;
     this.disconnect();
     this.connect();
+  }
+
+  /** D53 — the app went to the background or came back; the browser tab was hidden or shown. */
+  setOnScreen(onScreen: boolean): void {
+    if (this.onScreen === onScreen) return;
+    this.onScreen = onScreen;
+    if (this.socket?.connected) this.socket.emit('client:screen', { onScreen });
   }
 
   /** Back in the foreground (phone apps, D47): reconnect at once instead of waiting for the next retry. */

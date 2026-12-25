@@ -8,6 +8,7 @@
 import type { AuthError, SupabaseClient } from '@supabase/supabase-js';
 import { api, applySession } from './api';
 import { client, RequestError } from './client';
+import { push } from './push';
 import { setSession, useApp } from './store';
 
 /** The two pages a sign-in link can come back to. */
@@ -103,6 +104,16 @@ export async function providerSignInUrl(provider: 'google' | 'apple', redirect: 
   return data.url;
 }
 
+/**
+ * D54 — iPhones: Apple's own sheet hands back an ID token, which Supabase signs in with.
+ * `nonce` is the one-time secret whose SHA-256 went to Apple, so a stolen token cannot be replayed.
+ */
+export async function signInWithIdToken(provider: 'apple', token: string, nonce: string): Promise<void> {
+  const { error } = await need().supabase.auth.signInWithIdToken({ provider, token, nonce });
+  if (error) throw authProblem(error);
+  await finishSignIn();
+}
+
 const exchanged = new Map<string, Promise<void>>();
 const signedIn = new Map<string, Promise<void>>();
 
@@ -174,6 +185,7 @@ export async function signInInfo(): Promise<{ email: string | null; method: Sign
 }
 
 export async function signOut(): Promise<void> {
+  await push.forget(); // D53: no more of this player's notifications on this device
   await setup?.supabase.auth.signOut().catch(() => {});
   client.disconnect();
   client.resetRoom();

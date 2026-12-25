@@ -30,6 +30,11 @@ export interface Settings {
   musicVolume: number;
   quality: Quality;
   reducedMotion: boolean;
+  /**
+   * D53 — push notifications on this device: on, off, or never asked yet (null).
+   * Phones ask once; browsers wait for the player to switch them on in Settings.
+   */
+  push: 'on' | 'off' | null;
 }
 
 export interface Toast {
@@ -76,7 +81,7 @@ function save(key: string, value: unknown): void {
 }
 
 export function defaultSettings(lang: Lang): Settings {
-  return { lang, soundOn: true, soundVolume: 0.8, musicOn: true, musicVolume: 0.35, quality: 'auto', reducedMotion: false };
+  return { lang, soundOn: true, soundVolume: 0.8, musicOn: true, musicVolume: 0.35, quality: 'auto', reducedMotion: false, push: null };
 }
 
 export const useApp = create<AppState>(() => ({

@@ -70,8 +70,9 @@ export class TestClient {
     return c;
   }
 
-  async connect(token = this.token): Promise<void> {
-    this.socket = io(this.url, { auth: { token }, transports: ['websocket'], forceNew: true, reconnection: false });
+  /** `auth` adds to the handshake, e.g. `{ onScreen: false }` (D53). */
+  async connect(token = this.token, auth: Record<string, unknown> = {}): Promise<void> {
+    this.socket = io(this.url, { auth: { token, ...auth }, transports: ['websocket'], forceNew: true, reconnection: false });
     this.socket.onAny((event: string, payload: unknown) => this.onEvent(event, payload));
     await new Promise<void>((resolve, reject) => {
       this.socket.once('connect', () => resolve());

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { newWebPushKeys } from './push/PushService';
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -20,6 +21,16 @@ const EnvSchema = z.object({
   SUPABASE_JWT_SECRET: z.string().min(32).optional(),
   /** Server only: lets "Delete account" remove the Supabase login too. Never put it in an app. */
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(20).optional(),
+  /** D53 — browsers' push: the server's VAPID key pair (`pnpm --filter @l400/server push:keys` makes one). */
+  WEB_PUSH_PUBLIC_KEY: z.string().min(40).optional(),
+  WEB_PUSH_PRIVATE_KEY: z.string().min(20).optional(),
+  /** Where the browsers' push services can reach the owner: `mailto:…` or an https address. Defaults to PUBLIC_WEB_URL. */
+  WEB_PUSH_CONTACT: z.string().optional(),
+  /** D53 — optional: the owner's Expo access token, if "enhanced push security" is on in their Expo account. */
+  EXPO_ACCESS_TOKEN: z.string().min(10).optional(),
+  /** Tests only: Expo's push service address, and browser push to this computer. */
+  EXPO_PUSH_URL: z.string().url().default('https://exp.host'),
+  PUSH_LOCAL_ENDPOINTS: z.enum(['0', '1']).default('0'),
 });
 
 export interface Config {
@@ -34,7 +45,18 @@ export interface Config {
   supabaseUrl: string | null;
   supabaseJwtSecret: string | null;
   supabaseServiceRoleKey: string | null;
+  /** D53 — null: browsers get no push. */
+  webPush: { publicKey: string; privateKey: string; contact: string } | null;
+  expoPush: { url: string; accessToken: string | null };
+  /** Tests and development only: browser push to http://localhost. */
+  pushLocalEndpoints: boolean;
   warnings: string[];
+}
+
+/** The VAPID contact must be mailto: or https:; a local web address gets a placeholder. */
+function pushContact(explicit: string | undefined, webUrl: string): string {
+  if (explicit) return explicit;
+  return webUrl.startsWith('https://') ? webUrl : 'mailto:push@example.invalid';
 }
 
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
@@ -56,6 +78,17 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
   if (!e.DATABASE_URL) warnings.push('DATABASE_URL not set — match results are kept in memory only');
   if (!e.SUPABASE_URL) warnings.push('SUPABASE_URL not set — accounts are off; players can only play as guests');
   else if (!e.SUPABASE_SERVICE_ROLE_KEY) warnings.push('SUPABASE_SERVICE_ROLE_KEY not set — deleting an account keeps its Supabase login');
+  let webPush: Config['webPush'] = null;
+  if (e.WEB_PUSH_PUBLIC_KEY && e.WEB_PUSH_PRIVATE_KEY) {
+    webPush = { publicKey: e.WEB_PUSH_PUBLIC_KEY, privateKey: e.WEB_PUSH_PRIVATE_KEY, contact: pushContact(e.WEB_PUSH_CONTACT, e.PUBLIC_WEB_URL) };
+  } else if (e.NODE_ENV === 'production') {
+    warnings.push('WEB_PUSH_PUBLIC_KEY / WEB_PUSH_PRIVATE_KEY not set — browsers get no push notifications');
+  } else {
+    const keys = newWebPushKeys();
+    webPush = { ...keys, contact: pushContact(e.WEB_PUSH_CONTACT, e.PUBLIC_WEB_URL) };
+    warnings.push('WEB_PUSH keys not set — using new ones; browsers must turn push on again after a restart');
+  }
+  if (webPush && !/^(mailto:|https:\/\/)/.test(webPush.contact)) throw new Error('WEB_PUSH_CONTACT must start with mailto: or https://');
   const corsOrigins = (e.CORS_ORIGINS ?? e.PUBLIC_WEB_URL)
     .split(',')
     .map((s) => s.trim())
@@ -72,6 +105,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): Config {
     supabaseUrl: e.SUPABASE_URL ?? null,
     supabaseJwtSecret: e.SUPABASE_JWT_SECRET ?? null,
     supabaseServiceRoleKey: e.SUPABASE_SERVICE_ROLE_KEY ?? null,
+    webPush,
+    expoPush: { url: e.EXPO_PUSH_URL, accessToken: e.EXPO_ACCESS_TOKEN ?? null },
+    pushLocalEndpoints: e.PUSH_LOCAL_ENDPOINTS === '1' && e.NODE_ENV !== 'production',
     warnings,
   };
 }

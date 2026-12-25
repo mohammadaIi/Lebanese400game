@@ -22,6 +22,7 @@ import {
   type FriendRecord,
   type NewMatchRecord,
   outcomeOf,
+  type PushDevice,
   type RequestRecord,
   statsFrom,
   type Store,
@@ -276,6 +277,7 @@ export class DrizzleMatchRepository implements Store {
       await tx.delete(schema.notifications).where(or(eq(schema.notifications.userId, id), eq(schema.notifications.subjectId, id)));
       await tx.delete(schema.userAchievements).where(eq(schema.userAchievements.userId, id)); // D39: badges go with the account
       await tx.delete(schema.userSettings).where(eq(schema.userSettings.userId, id)); // D43: and so do the settings
+      await tx.delete(schema.pushDevices).where(eq(schema.pushDevices.userId, id)); // D53: no more push
     });
   }
 
@@ -602,6 +604,45 @@ export class DrizzleMatchRepository implements Store {
       .insert(t)
       .values({ userId, data, updatedAt: at })
       .onConflictDoUpdate({ target: t.userId, set: { data, updatedAt: at } });
+  }
+
+  // ---- push (D53)
+
+  async savePushDevice(d: PushDevice, keep: number): Promise<void> {
+    const t = schema.pushDevices;
+    const row = { userId: d.userId, kind: d.kind, platform: d.platform, keys: d.keys, lang: d.lang, updatedAt: d.updatedAt };
+    await this.db.transaction(async (tx) => {
+      await tx
+        .insert(t)
+        .values({ token: d.token, ...row, createdAt: d.updatedAt })
+        .onConflictDoUpdate({ target: t.token, set: row });
+      const extra = await tx.select({ token: t.token }).from(t).where(eq(t.userId, d.userId)).orderBy(desc(t.updatedAt)).offset(keep);
+      if (extra.length) await tx.delete(t).where(inArray(t.token, extra.map((x) => x.token)));
+    });
+  }
+
+  async removePushDevice(token: string, userId: string): Promise<void> {
+    const t = schema.pushDevices;
+    await this.db.delete(t).where(and(eq(t.token, token), eq(t.userId, userId)));
+  }
+
+  async pushDevices(userId: string): Promise<PushDevice[]> {
+    const t = schema.pushDevices;
+    const rows = await this.db.select().from(t).where(eq(t.userId, userId));
+    return rows.map((r) => ({
+      token: r.token,
+      userId: r.userId,
+      kind: r.kind === 'web' ? 'web' : 'expo',
+      platform: r.platform === 'ios' || r.platform === 'android' ? r.platform : 'web',
+      keys: r.keys as PushDevice['keys'],
+      lang: r.lang === 'ar' ? 'ar' : 'en',
+      updatedAt: r.updatedAt,
+    }));
+  }
+
+  async forgetPushTokens(tokens: readonly string[]): Promise<void> {
+    if (tokens.length === 0) return;
+    await this.db.delete(schema.pushDevices).where(inArray(schema.pushDevices.token, [...tokens]));
   }
 }
 

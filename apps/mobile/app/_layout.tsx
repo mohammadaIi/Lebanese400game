@@ -17,6 +17,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState, Dimensions, Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { usePushTaps } from '../src/push';
 import { sound } from '../src/sound';
 import { ConnectionBanner, Toasts } from '../src/ui/kit';
 import { useDir } from '../src/ui/layout';
@@ -47,6 +48,12 @@ function usePhoneBehaviour(): void {
   }, []);
 }
 
+/** D53 — tapping a notification opens its page; mounted with the navigator. */
+function PushTaps() {
+  usePushTaps();
+  return null;
+}
+
 export default function RootLayout() {
   const [loaded, error] = useFonts(FONTS);
   const signedIn = useApp((s) => !!s.session);
@@ -65,6 +72,7 @@ export default function RootLayout() {
         <Stack screenOptions={{ headerShown: false, animation: 'fade', contentStyle: { backgroundColor: colors['night-900'] } }}>
           <Stack.Screen name="room/[code]" options={{ gestureEnabled: false }} />
         </Stack>
+        <PushTaps />
         {signedIn && <NotePopups />}
         <Toasts />
         <ConnectionBanner />

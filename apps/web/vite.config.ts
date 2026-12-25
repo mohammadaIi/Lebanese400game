@@ -1,9 +1,11 @@
 import tailwind from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { siteFiles } from './vite.siteFiles.ts';
 
 export default defineConfig({
-  plugins: [react(), tailwind()],
+  // siteFiles: /.well-known (links that open the phone app, D52) and /sw.js (browser push, D53)
+  plugins: [react(), tailwind(), siteFiles()],
   // Shared audio (and future art) lives in the repo-level assets/ folder, served at /sounds, /music.
   publicDir: '../../assets',
   // One copy of each of these for the app and the shared client core (packages/client).

@@ -3,5 +3,6 @@ export * from './accountSettings';
 export * from './api';
 export * from './auth';
 export * from './client';
+export * from './push';
 export * from './social';
 export * from './store';

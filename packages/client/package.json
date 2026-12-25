@@ -11,7 +11,8 @@
     "./net": "./src/net/index.ts",
     "./i18n": "./src/i18n/index.ts",
     "./table": "./src/table/index.ts",
-    "./ui": "./src/ui/index.ts"
+    "./ui": "./src/ui/index.ts",
+    "./texts": "./src/texts.ts"
   },
   "scripts": {
     "test": "vitest run",

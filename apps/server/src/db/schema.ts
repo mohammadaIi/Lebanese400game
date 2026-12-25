@@ -223,3 +223,33 @@ export const userSettings = pgTable('user_settings', {
   data: jsonb('data').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
 });
+
+// ---------------------------------------------------------------------------
+// Push notifications (Phase 6c, D53)
+// ---------------------------------------------------------------------------
+
+/**
+ * D53 — a phone or browser that gets push notifications for a player. The token is the
+ * device's: registering it again (another player signed in there) moves it to that player.
+ */
+export const pushDevices = pgTable(
+  'push_devices',
+  {
+    /** An Expo push token (phones) or the browser's push endpoint (web). */
+    token: text('token').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** 'expo' | 'web'. */
+    kind: text('kind').notNull(),
+    /** 'ios' | 'android' | 'web'. */
+    platform: text('platform').notNull(),
+    /** Web Push only: the browser's encryption keys `{ p256dh, auth }`. */
+    keys: jsonb('keys'),
+    /** The language the device shows ('en' | 'ar'): the text is written in it. */
+    lang: text('lang').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('push_devices_user_idx').on(t.userId)],
+);

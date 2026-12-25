@@ -38,16 +38,32 @@ describe('config', () => {
       PUBLIC_WEB_URL: 'https://play.example.com',
       SUPABASE_URL: 'https://abcd.supabase.co',
       SUPABASE_SERVICE_ROLE_KEY: 'service-role-key-xxxxxxxx',
+      WEB_PUSH_PUBLIC_KEY: 'B'.repeat(87),
+      WEB_PUSH_PRIVATE_KEY: 'p'.repeat(43),
+      PUSH_LOCAL_ENDPOINTS: '1',
     });
     expect(ok.corsOrigins).toEqual(['https://play.example.com']);
     expect(ok.warnings).toEqual([]);
     expect(ok.supabaseUrl).toBe('https://abcd.supabase.co');
+    // D53: the contact defaults to the web address; production never sends push to this computer
+    expect(ok.webPush).toEqual({ publicKey: 'B'.repeat(87), privateKey: 'p'.repeat(43), contact: 'https://play.example.com' });
+    expect(ok.pushLocalEndpoints).toBe(false);
+    expect(ok.expoPush).toEqual({ url: 'https://exp.host', accessToken: null });
+  });
+
+  it('push: production without browser keys warns and leaves browsers out; a bad contact is refused (D53)', () => {
+    const base = { NODE_ENV: 'production', JWT_SECRET: SECRET, DATABASE_URL: 'postgres://x', SUPABASE_URL: 'https://abcd.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-role-key-xxxxxxxx' };
+    const c = loadConfig(base);
+    expect(c.webPush).toBeNull();
+    expect(c.warnings).toEqual([expect.stringMatching(/WEB_PUSH/)]);
+    expect(() => loadConfig({ ...base, WEB_PUSH_PUBLIC_KEY: 'B'.repeat(87), WEB_PUSH_PRIVATE_KEY: 'p'.repeat(43), WEB_PUSH_CONTACT: 'owner@example.com' })).toThrow(/WEB_PUSH_CONTACT/);
   });
 
   it('development works without secrets but warns', () => {
     const c = loadConfig({});
     expect(c.jwtSecret.length).toBeGreaterThanOrEqual(32);
-    expect(c.warnings.length).toBe(3); // random JWT secret, no database, no accounts (guests only)
+    expect(c.warnings.length).toBe(4); // random JWT secret, no database, no accounts (guests only), new browser push keys
+    expect(c.webPush?.contact).toBe('mailto:push@example.invalid'); // the local web address is not https
     expect(loadConfig({ CORS_ORIGINS: 'https://a.com, https://b.com' }).corsOrigins).toEqual(['https://a.com', 'https://b.com']);
   });
 });

@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import { setLang } from '@l400/client/i18n';
 import { accountSettings, api, hasFriends, isGuest, type Quality, RequestError, toast, updateSettings, useAccountSettings, useApp } from '@l400/client/net';
 import { AuthProblem, accountsEnabled, sendPasswordReset, signInInfo, signOut } from '../net/auth';
+import { usePushSwitch } from '@l400/client/ui';
 import { Avatar, errorText, isolate, Modal, Toggle } from './ui';
 
 export const SETTINGS_TABS = ['general', 'notify', 'privacy', 'account'] as const;
@@ -139,11 +140,32 @@ function NotifyTab() {
   );
   return (
     <div data-testid="settings-notify" data-loaded={settings !== null}>
+      <BrowserPush />
       {toggle('popups')}
       <h3 className="mt-3 text-sm font-bold text-gold">{t('settings.notify.kinds')}</h3>
       {kinds.map(toggle)}
       {withFriends && <p className="mt-2 text-xs opacity-70">{t('settings.notify.invitesNote')}</p>}
       <p className="mt-3 text-xs opacity-60">{t('settings.synced')}</p>
+    </div>
+  );
+}
+
+/** D53 — push in this browser: per device, off until switched on here (the browser asks then). */
+function BrowserPush() {
+  const { t } = useTranslation();
+  const p = usePushSwitch();
+  if (!p.ready) return null;
+  const note = !p.available ? t('settings.notify.pushUnavailableWeb') : p.blocked ? t('settings.notify.pushBlockedWeb') : `${t('settings.notify.pushHint')} ${t('settings.notify.pushDeviceOnly')}`;
+  return (
+    <div className="mb-2 border-b border-white/10 pb-2">
+      <Toggle
+        label={t('settings.notify.pushWeb')}
+        hint={note}
+        checked={p.on}
+        disabled={!p.available || p.blocked || p.busy}
+        onChange={(v) => void p.set(v)}
+        testId="set-push-device"
+      />
     </div>
   );
 }

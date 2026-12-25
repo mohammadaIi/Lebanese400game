@@ -11,6 +11,7 @@ import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, TextInput, View } from 'react-native';
 import { accountsEnabled } from '../net/auth';
+import { askForPushOnce } from '../push';
 import { Avatar, Btn, LinkText, Logo, Panel, Screen, Skeleton, styles, Txt } from '../ui/kit';
 import { LevelBar, MatchRow, StatTiles } from '../ui/profileParts';
 import { SettingsButton } from '../ui/settings';
@@ -33,6 +34,7 @@ export function Home() {
     useCallback(() => {
       client.connect();
       client.resetRoom();
+      askForPushOnce(); // D53: the first time only; afterwards the switch is in Settings
       api
         .myProfile()
         .then(setProfile)

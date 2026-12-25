@@ -71,6 +71,20 @@
       "when": 1797040913844,
       "tag": "0009_settings_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797600842962,
+      "tag": "0010_push",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797600846871,
+      "tag": "0011_push_rls",
+      "breakpoints": true
     }
   ]
 }

@@ -134,7 +134,8 @@ export class Realtime {
 
   private onConnection(socket: AppSocket): void {
     const user = socket.data.user;
-    this.social?.connected(socket, user);
+    // D53: the app or browser tab says whether the game is on screen (older clients: it is)
+    this.social?.connected(socket, user, socket.handshake.auth?.onScreen !== false);
     const rl = this.opts.rateLimit ?? { capacity: 20, perSecond: 10 };
     const bucket = new TokenBucket(rl.capacity, rl.perSecond);
 
@@ -234,6 +235,12 @@ export class Realtime {
     on('room:invite', ({ userId }) => {
       if (!this.social) throw new RoomError('INTERNAL', 'Invitations are not available');
       return this.social.invite(user, userId);
+    });
+
+    // D53 — the app went to the background (or a browser tab was hidden), or came back
+    on('client:screen', ({ onScreen }) => {
+      this.social?.screen(socket, onScreen);
+      return null;
     });
 
     socket.on('disconnect', () => {

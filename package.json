@@ -14,7 +14,8 @@
     "dev:server": "pnpm --filter @l400/server dev",
     "dev:web": "pnpm --filter @l400/web dev",
     "dev:mobile": "pnpm --filter @l400/mobile start",
-    "textures": "tsx tools/textures/bake.ts"
+    "textures": "tsx tools/textures/bake.ts",
+    "icons": "tsx tools/icons/make.ts"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

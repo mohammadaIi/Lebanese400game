@@ -6,8 +6,9 @@
  * `lebanese400://auth/callback` and `…/auth/reset`. Without the public project
  * URL and anon key in the build, accounts are hidden and players play as guests.
  */
-import { AuthProblem, completeSignIn, configureAuth, providerSignInUrl, readSignInLink } from '@l400/client/net';
+import { AuthProblem, completeSignIn, configureAuth, providerSignInUrl, readSignInLink, signInWithIdToken } from '@l400/client/net';
 import { createClient } from '@supabase/supabase-js';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
@@ -59,6 +60,35 @@ export function setupAccounts(): void {
   });
   // `auth/callback` → lebanese400://auth/callback on phones, https://…/auth/callback in the browser build
   configureAuth({ supabase, linkTo: (path) => Linking.createURL(path.slice(1)) });
+}
+
+/**
+ * D54 — iPhones sign in with Apple through Apple's own button and sheet. Android and
+ * the browser build keep Apple's web page in a sign-in sheet (signInWithProvider).
+ */
+export async function nativeAppleAvailable(): Promise<boolean> {
+  if (Platform.OS !== 'ios' || !accountsEnabled) return false;
+  return AppleAuthentication.isAvailableAsync().catch(() => false);
+}
+
+export async function signInWithAppleNative(): Promise<'done' | 'cancelled'> {
+  installCrypto();
+  // a one-time secret: Apple puts its SHA-256 into the token, Supabase checks it against the secret
+  const nonce = Array.from(Crypto.getRandomBytes(32), (b) => b.toString(16).padStart(2, '0')).join('');
+  const hashed = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, nonce);
+  let credential: AppleAuthentication.AppleAuthenticationCredential;
+  try {
+    credential = await AppleAuthentication.signInAsync({
+      requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
+      nonce: hashed,
+    });
+  } catch (err) {
+    if ((err as { code?: string }).code === 'ERR_REQUEST_CANCELED') return 'cancelled';
+    throw new AuthProblem('errors.generic');
+  }
+  if (!credential.identityToken) throw new AuthProblem('errors.generic');
+  await signInWithIdToken('apple', credential.identityToken, nonce);
+  return 'done';
 }
 
 let sheetOpen = false;

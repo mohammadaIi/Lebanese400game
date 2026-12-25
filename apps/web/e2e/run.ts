@@ -27,6 +27,8 @@
  *     badges, the four settings tabs saved on the server, sign out and in, Google round trip (PKCE) to a username.
  *  app social (6b) — the app and a web account become friends (pop-up → accept), see each other online, invite
  *     each other from the lobby and are seated through the pop-up's Join; the rankings page.
+ *  app three (6c) — web, an Android-sized app and an iPhone-sized app at one table for a whole match; the
+ *     push switches; the web's service worker and app-link files (D52, D53).
  * Screenshots: desktop, phone (Arabic), spectator, lobby, friends, rankings, badges and settings (Arabic phone + English desktop),
  * and the app's lobby, table, match end, restart, sign-in, profile, settings, friends and rankings.
  * E2E_ONLY=<text> runs only the checks whose name contains it, e.g. E2E_ONLY=rankings (E2E_ONLY=app: the app's checks).
@@ -65,7 +67,10 @@ const APP_CHECKS = {
   host: 'app (6a): the app hosts — approves a web spectator, sends a sticker, restarts the match for everyone',
   accounts: 'app (6b): accounts in the Arabic app — sign up, Arabic username, picture and photo, rename, badges, settings tabs, sign out/in, Google round trip',
   social: 'app (6b): the app and the web — friend request pop-up → accept, live status, invitations both ways → seated, rankings',
+  three: 'app (6c): three screens at one table — a web host, an Android-sized app (Arabic, invite link) and an iPhone-sized app (room code) play a whole match; push switches; the web serves sw.js and the app-link files',
 } as const;
+// D52 — test values for the app-link files the web build makes (the owner's real ones come later)
+const LINK_ENV = { APPLE_TEAM_ID: 'ABCDE12345', ANDROID_CERT_SHA256: 'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99' };
 const procs: ChildProcess[] = [];
 const results: { name: string; ok: boolean; detail: string }[] = [];
 
@@ -142,7 +147,7 @@ async function boot(): Promise<void> {
   execSync('npx vite build', {
     cwd: WEB,
     stdio: 'ignore',
-    env: { ...process.env, VITE_SERVER_URL: `http://127.0.0.1:${API}`, VITE_SUPABASE_URL: `http://127.0.0.1:${API}`, VITE_SUPABASE_ANON_KEY: 'fake-anon-key' },
+    env: { ...process.env, ...LINK_ENV, VITE_SERVER_URL: `http://127.0.0.1:${API}`, VITE_SUPABASE_URL: `http://127.0.0.1:${API}`, VITE_SUPABASE_ANON_KEY: 'fake-anon-key' },
   });
   procs.push(
     spawn('npx', ['tsx', 'scripts/dev-fast.ts'], {
@@ -153,7 +158,7 @@ async function boot(): Promise<void> {
       env: { ...process.env, PORT: String(API), TIMER_SCALE: '1', PAUSE_SCALE: '0.15', BOT_MIN_MS: '30', BOT_MAX_MS: '80', TARGET_SCORE: '12', SPECTATOR_DELAY_MS: '3000', CORS_ORIGINS: `${BASE},${APP}`, PUBLIC_WEB_URL: BASE, FAKE_AUTH: '1' },
     }),
   );
-  procs.push(spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort', '--bypass-lock'], { cwd: WEB, stdio: 'ignore', detached: true }));
+  procs.push(spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort', '--bypass-lock'], { cwd: WEB, stdio: 'ignore', detached: true, env: { ...process.env, ...LINK_ENV } }));
   await waitHttp(`http://127.0.0.1:${API}/health`);
   await waitHttp(BASE);
 }
@@ -186,10 +191,12 @@ const openContexts = new Set<Page>();
 
 async function newPage(
   browser: Page,
-  opts: { mobile?: boolean; lang?: 'ar' | 'en'; quality?: string; size?: [number, number] } = {},
+  opts: { mobile?: boolean; device?: string; lang?: 'ar' | 'en'; quality?: string; size?: [number, number] } = {},
 ): Promise<{ page: Page; watch: Watch }> {
   const [w, h] = opts.size ?? [1280, 760];
-  const ctx = await browser.newContext(opts.mobile ? { ...devices['iPhone 13'] } : { viewport: { width: w, height: h }, deviceScaleFactor: 1 });
+  // `mobile`: an iPhone; `device`: any phone Playwright knows (e.g. 'Pixel 7')
+  const phone = opts.device ?? (opts.mobile ? 'iPhone 13' : null);
+  const ctx = await browser.newContext(phone ? { ...devices[phone] } : { viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   openContexts.add(ctx);
   ctx.on('close', () => openContexts.delete(ctx));
   const page = await ctx.newPage();
@@ -1563,6 +1570,89 @@ async function main(): Promise<void> {
       if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
       for (const p of [a, b]) await p.context().close();
       return `web «${webUser}» → request → app pop-up + bell 2 → accepted; both online; app invites → web seated in ${code}; web invites → app seated in ${code2}; app rankings week/month, friends`;
+    });
+
+    // Phase 6c — three kinds of screen at one table (real phones: docs/SETUP-MOBILE.md §7)
+    await check(APP_CHECKS.three, async () => {
+      // the web serves its service worker (D53) and the files that let invitation links open the apps (D52)
+      const sw = await fetch(`${BASE}/sw.js`);
+      if (!sw.ok || !/javascript/.test(sw.headers.get('content-type') ?? '') || !(await sw.text()).includes('notificationclick')) throw new Error('/sw.js is not served');
+      const links = await fetch(`${BASE}/.well-known/assetlinks.json`);
+      const android = (await links.json()) as { target: { package_name: string; sha256_cert_fingerprints: string[] } }[];
+      if (android[0]?.target.package_name !== 'com.lebanese400.app' || android[0].target.sha256_cert_fingerprints[0] !== LINK_ENV.ANDROID_CERT_SHA256) {
+        throw new Error(`assetlinks.json: ${JSON.stringify(android)}`);
+      }
+      const aasa = await fetch(`${BASE}/.well-known/apple-app-site-association`);
+      if (!/json/.test(aasa.headers.get('content-type') ?? '')) throw new Error(`the Apple file is served as ${aasa.headers.get('content-type')}`);
+      const apple = (await aasa.json()) as { applinks: { details: { appIDs: string[]; components: { '/': string }[] }[] } };
+      const detail = apple.applinks.details[0];
+      if (detail?.appIDs[0] !== `${LINK_ENV.APPLE_TEAM_ID}.com.lebanese400.app` || detail.components.map((c) => c['/']).join(' ') !== '/join/* /watch/*') {
+        throw new Error(`apple-app-site-association: ${JSON.stringify(apple)}`);
+      }
+
+      const { page: web, watch: ww } = await newPage(browser, { size: [1100, 700] });
+      const { page: droid, watch: dw } = await newPage(browser, { device: 'Pixel 7', lang: 'ar' });
+      const { page: ios, watch: iw } = await newPage(browser, { mobile: true, lang: 'en' });
+      await login(web, 'Desk');
+      const code = await createRoom(web);
+      // Android: through the invitation link's path (what the app opens when the link is tapped)
+      await appLogin(droid, 'أندرويد', `/join/${code}`);
+      await droid.getByTestId('lobby').waitFor({ timeout: 20_000 });
+      // iPhone: types the room code on the home screen
+      await appLogin(ios, 'iPhone');
+      await ios.getByTestId('code-input').fill(code);
+      await ios.getByTestId('join-code').click();
+      await ios.getByTestId('lobby').waitFor({ timeout: 20_000 });
+      for (const p of [droid, ios]) await p.getByTestId('ready').click();
+      const seatOf = async (name: string) =>
+        Number(
+          await web
+            .waitForFunction((n: string) => String([0, 1, 2, 3].find((s) => document.querySelector(`[data-testid=seat-${s}]`)?.textContent?.includes(n)) ?? ''), name, { timeout: 15_000 })
+            .then((h: Page) => h.jsonValue()),
+        );
+      const seats = { web: await seatOf('Desk'), droid: await seatOf('أندرويد'), ios: await seatOf('iPhone') };
+      await web.getByTestId('fill-bots').click();
+      await sleep(400);
+      await web.getByTestId('start').click();
+
+      const shots = new Set<string>();
+      const end = Date.now() + 38 * 60_000; // ~30 rounds (MATCH_ROUNDS_NOTE)
+      while (Date.now() < end) {
+        const r = [await step(web), await step(droid), await step(ios)];
+        for (const [p, name] of [[droid, 'app-three-android-ar.png'], [ios, 'app-three-iphone.png'], [web, 'app-three-web.png']] as [Page, string][]) {
+          if (!shots.has(name) && (await gameAttr(p))?.playable) {
+            await sleep(300);
+            await p.screenshot({ path: path.join(OUT, name) });
+            shots.add(name);
+          }
+        }
+        if (r.every((x) => x === 'end')) break;
+        if (r.every((x) => x === 'idle')) await sleep(80);
+      }
+      // every screen agrees: the same team wins (seats 0 and 2 against 1 and 3)
+      const outcome = (p: Page) => p.getByTestId('match-end').getAttribute('data-outcome', { timeout: 30_000 });
+      const got = { web: await outcome(web), droid: await outcome(droid), ios: await outcome(ios) };
+      const flip: Record<string, string> = { win: 'loss', loss: 'win', tie: 'tie' };
+      const relative = (who: keyof typeof seats) => (seats[who] % 2 === seats.web % 2 ? got[who] : flip[got[who] ?? '']);
+      if (!got.web || relative('droid') !== got.web || relative('ios') !== got.web) throw new Error(`outcomes ${JSON.stringify(got)} for seats ${JSON.stringify(seats)}`);
+      const aces = { web: [await aceCues(web), ww.aceEvents], droid: [await aceCues(droid), dw.aceEvents], ios: [await aceCues(ios), iw.aceEvents] };
+      for (const [who, [cues, plays]] of Object.entries(aces)) if (cues !== plays) throw new Error(`${who}: ${plays} Ace plays but ${cues} Ace sounds`);
+
+      // push (D53): the browser has its own switch in Settings → Notifications; the app's browser build has none (phones only)
+      await web.goto(`${BASE}/`);
+      await web.getByTestId('open-settings').click();
+      await web.getByTestId('settings-tab-notify').click();
+      await web.getByTestId('set-push-device').waitFor({ timeout: 10_000 });
+      await ios.goto(`${APP}/?e2e=1&fast=1`);
+      await ios.getByTestId('open-settings').click();
+      await ios.getByTestId('settings-tab-notify').click();
+      await ios.getByTestId('settings-panel-notify').waitFor({ timeout: 10_000 });
+      if (await ios.getByTestId('set-push-device').count()) throw new Error('the browser build of the app should not offer phone push');
+
+      const errs = [...ww.errors, ...dw.errors, ...iw.errors].filter((e) => !noise(e));
+      if (errs.length) throw new Error(`page errors: ${errs.slice(0, 3).join(' | ')}`);
+      for (const p of [web, droid, ios]) await p.context().close();
+      return `sw.js + assetlinks.json + apple-app-site-association served; room ${code}: web seat ${seats.web}, Android app (Arabic, link) seat ${seats.droid}, iPhone app (code) seat ${seats.ios}; match over — web ${got.web}, Android ${got.droid}, iPhone ${got.ios}; Ace sounds match plays on all three; browser push switch shown, none in the app's browser build`;
     });
   } finally {
     await browser.close();

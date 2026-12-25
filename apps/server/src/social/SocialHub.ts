@@ -9,6 +9,8 @@
  *   current public info (D37).
  * - Settings (D41–D43): kinds a player switched off are never created; a player
  *   who appears offline is offline to their friends; invitations can be refused.
+ * - Push (D53): a new notification also goes to the player's phones and browsers
+ *   when none of their devices has the game open on screen.
  *
  * Single process, in memory — like the rooms. Several servers would share this
  * through Redis (Phase 8).
@@ -45,6 +47,8 @@ export interface SocialHubDeps {
   clock?: { now(): number };
   newId?: () => string;
   log?: Logger;
+  /** D53 — push to phones and browsers. */
+  push?: { send(userId: string, n: AppNotification): Promise<void> };
 }
 
 const HOUR = 60 * 60 * 1000;
@@ -55,6 +59,7 @@ export class SocialHub {
   private readonly now: () => number;
   private readonly newId: () => string;
   private readonly log?: Logger;
+  private readonly push?: SocialHubDeps['push'];
 
   /** Every connected socket of every user. */
   private readonly sockets = new Map<string, Set<HubSocket>>();
@@ -72,12 +77,15 @@ export class SocialHub {
   private readonly hidden = new Set<string>();
   /** Bumped by each settings change of an online player, so a slower load never undoes a newer change. */
   private readonly settingsGen = new Map<string, number>();
+  /** D53 — connected sockets whose game is not on screen (app in the background, browser tab hidden). */
+  private readonly offScreen = new Set<HubSocket>();
 
   constructor(deps: SocialHubDeps) {
     this.repo = deps.repo;
     this.now = deps.clock ? () => deps.clock!.now() : Date.now;
     this.newId = deps.newId ?? randomUUID;
     this.log = deps.log;
+    this.push = deps.push;
   }
 
   attach(manager: RoomManager): void {
@@ -88,7 +96,8 @@ export class SocialHub {
   // Online status (D35)
   // -------------------------------------------------------------------------
 
-  connected(socket: HubSocket, user: AuthUser): void {
+  connected(socket: HubSocket, user: AuthUser, onScreen = true): void {
+    if (!onScreen) this.offScreen.add(socket);
     let set = this.sockets.get(user.id);
     const first = !set;
     if (!set) this.sockets.set(user.id, (set = new Set()));
@@ -97,6 +106,7 @@ export class SocialHub {
   }
 
   disconnected(socket: HubSocket, userId: string): void {
+    this.offScreen.delete(socket);
     const set = this.sockets.get(userId);
     if (!set?.delete(socket) || set.size > 0) return;
     this.sockets.delete(userId);
@@ -109,6 +119,18 @@ export class SocialHub {
 
   isOnline(userId: string): boolean {
     return this.sockets.has(userId);
+  }
+
+  /** D53 — the app went to the background or came back; a browser tab was hidden or shown. */
+  screen(socket: HubSocket, onScreen: boolean): void {
+    if (onScreen) this.offScreen.delete(socket);
+    else this.offScreen.add(socket);
+  }
+
+  /** D53 — does the player have the game open on screen on any device? Then pop-ups show there and nothing is pushed. */
+  onScreen(userId: string): boolean {
+    for (const s of this.sockets.get(userId) ?? []) if (!this.offScreen.has(s)) return true;
+    return false;
   }
 
   /**
@@ -275,6 +297,7 @@ export class SocialHub {
     }
     const out = { ...body, id, at: createdAt.toISOString(), read: false } as AppNotification;
     this.emitTo(userId, 'notify:new', out);
+    if (this.push && !this.onScreen(userId)) void this.push.send(userId, out); // D53
     return out;
   }
 

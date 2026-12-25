@@ -13,6 +13,7 @@ import {
   type NotificationKind,
   type PlayerRef,
   type PlayerStats,
+  type PushLang,
   type RankedTotals,
   readSettings,
   streaks,
@@ -225,8 +226,37 @@ export interface SettingsRepository {
   saveSettings(userId: string, settings: AccountSettings, at: Date): Promise<void>;
 }
 
+// ---------------------------------------------------------------------------
+// Push notifications (Phase 6c, D53)
+// ---------------------------------------------------------------------------
+
+export interface PushDevice {
+  /** The Expo push token, or the browser's push endpoint. */
+  token: string;
+  userId: string;
+  kind: 'expo' | 'web';
+  platform: 'ios' | 'android' | 'web';
+  /** Web Push only. */
+  keys: { p256dh: string; auth: string } | null;
+  lang: PushLang;
+  updatedAt: Date;
+}
+
+export interface PushRepository {
+  /**
+   * Saves the device for this player (moving it from another player if it was theirs) and
+   * keeps at most `keep` devices per player: the ones not registered for longest go.
+   */
+  savePushDevice(d: PushDevice, keep: number): Promise<void>;
+  /** Only this player's own device. */
+  removePushDevice(token: string, userId: string): Promise<void>;
+  pushDevices(userId: string): Promise<PushDevice[]>;
+  /** Tokens the push service says are no longer valid (app removed, browser unsubscribed). */
+  forgetPushTokens(tokens: readonly string[]): Promise<void>;
+}
+
 /** Everything the game server stores. */
-export type Store = MatchRepository & AccountRepository & SocialRepository & RankingRepository & SettingsRepository;
+export type Store = MatchRepository & AccountRepository & SocialRepository & RankingRepository & SettingsRepository & PushRepository;
 
 /** Search results order (D34): the exact name first, then shorter names, then alphabetical. */
 export function bySearchRank(prefix: string) {
@@ -379,6 +409,7 @@ export class MemoryMatchRepository implements Store {
     this.notes = this.notes.filter((n) => n.userId !== id && n.subjectId !== id);
     this.unlocked.delete(id); // D39: badges go with the account
     this.settings.delete(id); // D43: and so do the settings
+    for (const [k, d] of this.devices) if (d.userId === id) this.devices.delete(k); // D53: no more push
   }
 
   private completedFor(userId: string) {
@@ -669,6 +700,28 @@ export class MemoryMatchRepository implements Store {
   async saveSettings(userId: string, settings: AccountSettings, at: Date): Promise<void> {
     if (!this.users.has(userId)) throw new Error(`Unknown user ${userId}`); // like the foreign key
     this.settings.set(userId, { data: structuredClone(settings), updatedAt: at });
+  }
+
+  // ---- push (D53)
+  private readonly devices = new Map<string, PushDevice>();
+
+  async savePushDevice(d: PushDevice, keep: number): Promise<void> {
+    if (!this.users.has(d.userId)) throw new Error(`Unknown user ${d.userId}`); // like the foreign key
+    this.devices.set(d.token, { ...d, keys: d.keys ? { ...d.keys } : null });
+    const mine = [...this.devices.values()].filter((x) => x.userId === d.userId).sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+    for (const old of mine.slice(keep)) this.devices.delete(old.token);
+  }
+
+  async removePushDevice(token: string, userId: string): Promise<void> {
+    if (this.devices.get(token)?.userId === userId) this.devices.delete(token);
+  }
+
+  async pushDevices(userId: string): Promise<PushDevice[]> {
+    return [...this.devices.values()].filter((d) => d.userId === userId).map((d) => ({ ...d }));
+  }
+
+  async forgetPushTokens(tokens: readonly string[]): Promise<void> {
+    for (const t of tokens) this.devices.delete(t);
   }
 
   private require(matchId: string) {

@@ -1,6 +1,6 @@
 /**
  * App start-up, before the first screen: storage, the server address, sign-in
- * (D49), saved settings, language and direction (D46), sounds.
+ * (D49), saved settings, language and direction (D46), push (D53), sounds.
  */
 import 'expo-sqlite/localStorage/install'; // the shared store keeps the session and settings in localStorage
 import { configureClient } from '@l400/client/config';
@@ -12,6 +12,7 @@ import { DevSettings, I18nManager, Platform } from 'react-native';
 import { TEXTURES } from './assets';
 import { flag } from './flags';
 import { setupAccounts } from './net/auth';
+import { setupPush } from './push';
 import { serverAddress } from './server';
 import { sound } from './sound';
 
@@ -52,6 +53,7 @@ setupAccounts();
 
 hydrate(detectLang(getLocales()[0]?.languageTag));
 initI18n(useApp.getState().settings.lang);
+setupPush(); // D53, after the texts: Android's notification channel is named in the app's language
 
 const applySound = () => {
   const s = useApp.getState().settings;

@@ -88,6 +88,8 @@ export const C2S = {
   'me:activeRoom': empty,
   /** D36 — a seated player invites a friend: to play (lobby) or to watch (match). */
   'room:invite': z.object({ userId: UserIdSchema }).strict(),
+  /** D53 — the game is on screen (app in front, browser tab shown) or not: push goes only where it is not. */
+  'client:screen': z.object({ onScreen: z.boolean() }).strict(),
 } as const;
 
 export type C2SEvent = keyof typeof C2S;
@@ -153,6 +155,8 @@ export const ERROR_CODES = [
   // privacy settings (Phase 5d, D42)
   'INVITES_OFF',
   'REQUESTS_OFF',
+  // push notifications (Phase 6c, D53)
+  'PUSH_OFF',
   // engine (see @l400/engine ErrorCode)
   'WRONG_PHASE',
   'NOT_YOUR_TURN',

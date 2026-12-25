@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { NotePopups } from './hud/social';
 import { SettingsModal } from './hud/settings';
 import { ConnectionBanner, Toasts } from './hud/ui';
@@ -13,9 +13,13 @@ import { Profile } from './screens/Profile';
 import { Rankings } from './screens/Rankings';
 import { RoomRoute } from './screens/RoomRoute';
 import { Welcome } from './screens/Welcome';
+import { onPushOpen } from './push/webPush';
 
 export function App() {
   const session = useApp((s) => s.session);
+  const navigate = useNavigate();
+  // D53: a push notification clicked while the game is open in this tab
+  useEffect(() => onPushOpen((path) => void navigate(path)), [navigate]);
   return (
     <>
       <Routes>

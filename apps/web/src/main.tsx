@@ -7,10 +7,11 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { configureClient } from '@l400/client/config';
 import { detectLang, initI18n, type Lang } from '@l400/client/i18n';
-import { client, hydrate, useApp } from '@l400/client/net';
+import { client, hydrate, push, useApp } from '@l400/client/net';
 import { App } from './App';
 import { sound } from './audio/SoundEngine';
 import { E2E } from './flags';
+import { webPush } from './push/webPush';
 
 configureClient({
   serverUrl: (import.meta.env.VITE_SERVER_URL as string | undefined) ?? `${location.protocol}//${location.hostname}:8080`,
@@ -35,6 +36,12 @@ applySound();
 useApp.subscribe((s, prev) => {
   if (s.settings !== prev.settings) applySound();
 });
+
+// D53: push goes only where the game is not on screen; the browser's push, once switched on in Settings
+const onScreen = () => client.setOnScreen(document.visibilityState === 'visible');
+onScreen();
+document.addEventListener('visibilitychange', onScreen);
+push.configure(webPush);
 
 if (useApp.getState().session) client.connect();
 

@@ -23,12 +23,12 @@ import {
   useAccountSettings,
   useApp,
 } from '@l400/client/net';
-import { errorText, isolate } from '@l400/client/ui';
+import { errorText, isolate, usePushSwitch } from '@l400/client/ui';
 import { GUEST_NOTIFY_SWITCHES, NOTIFY_SWITCHES, type NotifySwitch, PRIVACY_SWITCHES, type SettingsPatch } from '@l400/shared';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, type StyleProp, TextInput, View, type ViewStyle } from 'react-native';
+import { AppState, Linking, Platform, Pressable, type StyleProp, TextInput, View, type ViewStyle } from 'react-native';
 import { accountsEnabled } from '../net/auth';
 import { goHome } from '../nav';
 import { canPickServer, normalizeServer, saveServer, serverAddress } from '../server';
@@ -237,6 +237,7 @@ function NotifyTab() {
   );
   return (
     <View testID="settings-notify" dataSet={{ loaded: settings !== null }}>
+      <PhonePush />
       {toggle('popups')}
       <Txt weight="bold" size={14} color={colors.gold} style={{ marginTop: 8 }}>
         {t('settings.notify.kinds')}
@@ -250,6 +251,33 @@ function NotifyTab() {
       <Txt size={12} color="rgba(255,255,255,0.6)" style={{ marginTop: 10 }}>
         {t('settings.synced')}
       </Txt>
+    </View>
+  );
+}
+
+/** D53 — push on this phone (per device). Blocked in the phone's settings: a button opens them. */
+function PhonePush() {
+  const { t } = useTranslation();
+  const p = usePushSwitch();
+  const { refresh } = p;
+  // back from the phone's settings: read the permission again
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && void refresh());
+    return () => sub.remove();
+  }, [refresh]);
+  if (!p.ready || Platform.OS === 'web') return null;
+  const note = !p.available ? t('settings.notify.pushUnavailablePhone') : p.blocked ? t('settings.notify.pushBlockedPhone') : `${t('settings.notify.pushHint')} ${t('settings.notify.pushDeviceOnly')}`;
+  return (
+    <View style={{ marginBottom: 6, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.1)' }}>
+      <Toggle
+        label={t('settings.notify.pushPhone')}
+        hint={note}
+        value={p.on}
+        disabled={!p.available || p.blocked || p.busy}
+        onChange={(v) => void p.set(v)}
+        testID="set-push-device"
+      />
+      {p.available && p.blocked && <Btn small label={t('settings.notify.openPhoneSettings')} onPress={() => void Linking.openSettings()} style={{ alignSelf: 'flex-start' }} />}
     </View>
   );
 }

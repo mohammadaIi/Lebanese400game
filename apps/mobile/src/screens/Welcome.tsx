@@ -8,11 +8,12 @@ import { serverUrl } from '@l400/client/config';
 import { AuthProblem, client, RequestError, sendPasswordReset, signInWithEmail, signUpWithEmail, toast } from '@l400/client/net';
 import { errorText } from '@l400/client/ui';
 import { DisplayNameSchema } from '@l400/shared';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { router, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
-import { accountsEnabled, rememberReturn, signInWithProvider, takeReturn } from '../net/auth';
+import { accountsEnabled, nativeAppleAvailable, rememberReturn, signInWithAppleNative, signInWithProvider, takeReturn } from '../net/auth';
 import { canPickServer } from '../server';
 import { Btn, Field, LinkText, Logo, Panel, Screen, Txt } from '../ui/kit';
 import { SettingsButton } from '../ui/settings';
@@ -39,6 +40,10 @@ function AccountPanel({ upgrade }: { upgrade: boolean }) {
   const [password, setPassword] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [appleNative, setAppleNative] = useState(false);
+  useEffect(() => {
+    void nativeAppleAvailable().then(setAppleNative);
+  }, []);
 
   async function submit() {
     if (busy) return;
@@ -65,11 +70,12 @@ function AccountPanel({ upgrade }: { upgrade: boolean }) {
     }
   }
 
-  async function provider(p: 'google' | 'apple') {
+  async function provider(p: 'google' | 'apple' | 'apple-native') {
     if (busy) return;
     setBusy(true);
     try {
-      if ((await signInWithProvider(p)) === 'done') finished(path);
+      const r = p === 'apple-native' ? await signInWithAppleNative() : await signInWithProvider(p);
+      if (r === 'done') finished(path);
     } catch (err) {
       toast(t(err instanceof AuthProblem ? err.key : 'errors.generic'), 'error');
     } finally {
@@ -160,7 +166,19 @@ function AccountPanel({ upgrade }: { upgrade: boolean }) {
         </Txt>
         <Txt weight="black">{t('auth.google')}</Txt>
       </Btn>
-      <Btn disabled={busy} label={t('auth.apple')} onPress={() => void provider('apple')} testID="oauth-apple" />
+      {appleNative ? (
+        // D54: Apple's own button on iPhones (its look is set by Apple's rules)
+        <AppleAuthentication.AppleAuthenticationButton
+          buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+          buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+          cornerRadius={999}
+          style={{ height: 44, opacity: busy ? 0.6 : 1 }}
+          onPress={() => void provider('apple-native')}
+          testID="oauth-apple"
+        />
+      ) : (
+        <Btn disabled={busy} label={t('auth.apple')} onPress={() => void provider('apple')} testID="oauth-apple" />
+      )}
     </Panel>
   );
 }

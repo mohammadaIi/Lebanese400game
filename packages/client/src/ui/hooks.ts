@@ -1,9 +1,10 @@
 /** Game-screen helpers shared by the web HUD and the phone apps' HUD. */
 import type { Seat } from '@l400/engine';
 import type { RoomSnapshot, TurnTimer } from '@l400/shared';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { client, RequestError } from '../net/client';
+import { push, type PushPermission } from '../net/push';
 import { toast, useApp } from '../net/store';
 import { errorText } from './text';
 
@@ -67,4 +68,49 @@ export function useBusy(): [boolean, (fn: () => Promise<unknown>) => Promise<voi
       }
     },
   ];
+}
+
+/**
+ * D53 — the "notifications on this device" switch, for the web's and the apps' Settings:
+ * whether this device can get push at all, whether the player blocked it in the phone's
+ * or browser's own settings, and switching it on (which may ask) or off.
+ */
+export function usePushSwitch(): {
+  ready: boolean;
+  available: boolean;
+  blocked: boolean;
+  on: boolean;
+  busy: boolean;
+  set: (on: boolean) => Promise<void>;
+  refresh: () => Promise<void>;
+} {
+  const wanted = useApp((s) => s.settings.push === 'on');
+  const [state, setState] = useState<{ available: boolean; permission: PushPermission } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const refresh = useCallback(async () => {
+    const [available, permission] = await Promise.all([push.available(), push.permission()]);
+    setState({ available, permission });
+  }, []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  const set = async (on: boolean) => {
+    setBusy(true);
+    try {
+      if (on) await push.enable();
+      else await push.disable();
+    } finally {
+      setBusy(false);
+      await refresh();
+    }
+  };
+  return {
+    ready: state !== null,
+    available: state?.available ?? false,
+    blocked: state?.permission === 'denied',
+    on: wanted && state?.permission === 'granted',
+    busy,
+    set,
+    refresh,
+  };
 }
