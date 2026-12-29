@@ -98,5 +98,7 @@ pnpm --filter @l400/mobile export   # the Android and iOS bundles compile
   37.0.0, NDK 27.1.12297006). The steps are in `apps/mobile/README.md`.
 - **Long runs:** start them as background tasks and wait for the notification. Monitor events don't
   arrive here.
-- **Git:** all work so far is on `claude/lebanese-400-game-3vq5mv`, which is the repository's default
-  branch. No pull requests unless the owner asks.
+- **Git:** Phases 1–6b are on `claude/lebanese-400-game-3vq5mv`, the repository's default branch.
+  Phase 6c, the rule change D60 and the free-hosting work (D52–D61) are on `claude/elegant-franklin-bubbiy`,
+  which builds on it. No pull requests unless the owner asks.
+- **Other tools:** `AGENTS.md` points agents in other tools (e.g. Google Antigravity) to this file.
